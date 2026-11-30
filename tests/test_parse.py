@@ -580,6 +580,18 @@ def test_pointer_without_a_page_number_is_a_cross_reference():
     assert find_cross_references(split_sections(text, "10-K")) == ["7"]
 
 
+def test_reference_is_made_to_is_a_cross_reference():
+    # Regression (XOM 10-K 2021-2026, CIK 34088): MD&A lives in a separate "Financial Section".
+    text = (
+        "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS\n"
+        'Reference is made to the section entitled "Management\'s Discussion and Analysis of Financial '
+        'Condition and Results of Operations" in the Financial Section of this report.\n'
+        "ITEM 8. FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA\n"
+        "Reference is made to the following in the Financial Section of this report.\n"
+    )
+    assert find_cross_references(split_sections(text, "10-K")) == ["7"]
+
+
 def test_ordinary_short_section_with_the_word_see_is_not_a_cross_reference():
     text = "Item 7A. Quantitative and Qualitative Disclosures About Market Risk\nNot required. See our other disclosures.\n"
     assert find_cross_references(split_sections(text, "10-K")) == []

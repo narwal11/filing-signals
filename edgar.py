@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 import time
@@ -9,6 +10,8 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
+
+CIK_HISTORY_PATH = Path(__file__).with_name("cik_history.csv")
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/{name}"
@@ -59,6 +62,44 @@ class Filing:
             f"https://www.sec.gov/Archives/edgar/data/"
             f"{self.cik}/{accession_no_dashes}/{self.accession}-index.htm"
         )
+
+
+@dataclass(frozen=True)
+class CikWindow:
+    """One CIK a ticker used, and the filing dates it covers (inclusive; None = open-ended)."""
+
+    cik: int
+    valid_from: date | None
+    valid_to: date | None
+
+
+def read_cik_history(path: Path = CIK_HISTORY_PATH) -> dict[str, list[CikWindow]]:
+    """Read cik_history.csv: tickers whose company moved to a new CIK during our window.
+
+    The SEC ticker file only knows today's CIK. When a company re-registers (e.g. ExxonMobil's
+    2026 holding-company reorganization), its older filings sit under the old CIK. This file
+    lists each CIK with the dates it was the filer. Returns {ticker: [windows, oldest first]},
+    or {} if the file does not exist. Raises ValueError for windows that overlap.
+    """
+    if not path.exists():
+        return {}
+    history: dict[str, list[CikWindow]] = {}
+    with path.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            window = CikWindow(
+                cik=int(row["cik"]),
+                valid_from=date.fromisoformat(row["valid_from"]) if row["valid_from"] else None,
+                valid_to=date.fromisoformat(row["valid_to"]) if row["valid_to"] else None,
+            )
+            history.setdefault(row["ticker"].strip().upper(), []).append(window)
+
+    for ticker, windows in history.items():
+        windows.sort(key=lambda w: w.valid_from or date.min)  # None = from the beginning
+        for earlier, later in zip(windows, windows[1:]):
+            # Windows must not overlap: otherwise one filing date would map to two CIKs.
+            if earlier.valid_to is None or later.valid_from is None or earlier.valid_to >= later.valid_from:
+                raise ValueError(f"{path.name}: {ticker} has overlapping CIK windows {earlier} and {later}")
+    return history
 
 
 def _parse_filings(columns: dict, cik: int, ticker: str, company: str) -> list[Filing]:
@@ -242,11 +283,24 @@ class EdgarClient:
         since: date | None = None,
         until: date | None = None,
     ) -> list[Filing]:
-        """Return filings of the given form types, oldest first.
+        """Return filings of the given form types for the ticker's current CIK, oldest first.
 
         `since` and `until` are inclusive bounds on the filing date.
         """
-        cik = self.ticker_to_cik(ticker)
+        return self.list_filings_for_cik(self.ticker_to_cik(ticker), ticker, forms, since, until)
+
+    def list_filings_for_cik(
+        self,
+        cik: int,
+        ticker: str,
+        forms: list[str],
+        since: date | None = None,
+        until: date | None = None,
+    ) -> list[Filing]:
+        """Like list_filings, but for a given CIK (e.g. a predecessor company's old CIK).
+
+        `ticker` is only a label copied onto each Filing.
+        """
         data = self._get_json(SUBMISSIONS_URL.format(name=f"CIK{cik:010d}.json"))
         company = data["name"]
         clean_ticker = ticker.strip().upper()

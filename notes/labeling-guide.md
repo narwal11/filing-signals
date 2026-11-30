@@ -1,7 +1,44 @@
-# Labeling guide v0.1: guidance_direction
+# Labeling guide v0.2: guidance_direction
 
-Status: v0.1, 2026-11-24. Reviewed twice. No labels have been made with it yet. Changes since
-v0 are listed at the end.
+Status: v0.2, 2026-11-26. Tested on 5 hand labels (`notes/hand-labels-v0.md`; results under
+"Hand-label check of v0.1" below). Changes since v0.1 are listed at the end.
+
+## Labeler checklist (one page)
+Read the text from the database (`sections.text`) or `data/filings.jsonl`, **not the browser**.
+Some releases are page images in the browser (UNH), but the stored text layer is complete.
+Copy quotes from the stored text, where table cells are separated by " | " (T1).
+
+1. **Find the items** (L1-L4, T1-T3). Search Item 2.02 and every EX-99.* section, including
+   the supplemental EX-99.2 (MCD's "Outlook" is only there). Search for: `outlook`, `guidance`,
+   `expect`, `anticipate`, `forecast`, `full year`, `fiscal`, `continue to`, `project`,
+   `previously`, `prior`, `unchanged`.
+   - ⚠️ **A results table is not guidance.** "Q2 2026 vs Q2 2025 EPS" compares past periods (MCD
+     0000063908-26-000067). It is neither a current value nor a prior (L2).
+   - ⚠️ **Tables mix actuals and forecasts.** Only the forecast/outlook column counts (T2).
+   - "Unchanged" in a table cell means "same as the prior column": copy those values (T3).
+   - Periods use the company's own fiscal labels: WMT's "FY27" is `fiscal_year` 2027 (L8).
+   - If nothing qualifies → `not_provided`. Stop.
+2. **Pick the primary group** (C3): EPS > revenue > other; within that, the current fiscal year
+   > next fiscal year > next quarter.
+3. **Pick the variant and its prior** (C3, C4):
+   - Variant order: adjusted first, then ex-FX/organic.
+   - Prior = the same item in the **most recent earlier release** for this ticker in our data.
+     The prior stated in the release is only a fallback (C4, rule 8).
+   - ✅ **Check the previous release's date:** it should be about one quarter (60-110 days)
+     before this one, and it must be a different accession. (Labeling the wrong filing was a
+     real mistake in the hand-label test.)
+   - Priors can hide in summary bullets, not only in outlook sections or tables. NFLX
+     0001065280-26-000137: "We continue to project 2026 revenue of $50.7-$51.7B" is in the
+     first bullet.
+   - No prior: is this the company's first release in our window? → `prior_unknown`. Else
+     → `initiated`, with note "rebased" / "reinstated" if one applies (C5).
+4. **Compare** (C6): midpoint vs midpoint. An open bound (">", "at least") counts as its
+   bound. Bands use the band table. Write `mixed` if another EPS/revenue item moved the
+   other way (C7).
+5. **`comparable_direction`** (C8): if the primary item had no prior, find the
+   highest-priority item that has one, and compare it the same way. Otherwise copy the label.
+6. **Record:** label, primary item, prior + its source accession, quote(s) from the stored
+   text, notes.
 
 ## Scope
 - **Unit:** one label per earnings 8-K (one accession number).
@@ -19,7 +56,7 @@ Each release gets two fields.
 |-------|---------|
 | `raised` | The primary item's value is higher than the prior guidance for the same item. |
 | `lowered` | The primary item's value is lower than the prior guidance for the same item. |
-| `maintained` | The primary item's value is equal to the prior guidance. This covers "reaffirms", "continues to expect", narrowing around the same midpoint, and repeating the same numbers without comment. |
+| `maintained` | The primary item's value is equal to the prior guidance. This covers "reaffirms", "continues to expect", "unchanged", narrowing around the same midpoint, and repeating the same numbers without comment. |
 | `initiated` | The release gives guidance for a period that had no usable earlier guidance in our data. Examples: the first guidance for a new fiscal year or quarter, guidance brought back after a withdrawal (note "reinstated"), or guidance re-based after a spin-off (note "rebased"). |
 | `prior_unknown` | The release is the company's **first release in our data window** and does not state its own prior. We cannot tell `initiated` from a change, so this case is **never** labeled `initiated`. Also used when the only prior is in a unit that cannot be compared (note "unit mismatch"). |
 | `withdrawn` | The company withdraws or suspends company-level guidance for a period and gives nothing to replace it. **There are 0 examples in our data, so this class cannot be evaluated.** It is kept so the label set is complete. |
@@ -40,6 +77,8 @@ same order as C3 (rule C8). It is `null` if no item has one.
   the result is, and it is not used in place of the primary result if the primary result is weak.
 - Why: picking the definition or the field that gives the best backtest after seeing returns is
   data snooping. The results would then not hold out of sample.
+- The v0.2 change to the prior source (C4) was made on 2026-11-26, from 5 hand labels and
+  before any returns were computed, so it does not break this plan.
 
 ## Two-stage design
 1. **LLM (stage 1)** reads one release and extracts *guidance items* plus two release-level
@@ -64,17 +103,19 @@ of two places: wrong items (stage 1) or a wrong rule (stage 2).
 | Field | Values | Notes |
 |-------|--------|-------|
 | `metric` | str | Name as written in the release, e.g. "adjusted diluted EPS". |
-| `metric_class` | `eps` \| `revenue` \| `other` | Revenue includes net sales, organic revenue and comparable sales. Everything else (margins, opex, capex, tax rate, unit growth, NCO ratio, operating leverage) is `other`. |
+| `metric_class` | `eps` \| `revenue` \| `other` | Revenue = the company's own revenue, net sales, organic revenue or comparable sales. Everything else is `other`: margins, opex, capex, tax rate, unit growth, NCO ratio, operating leverage, and also contributions to *Systemwide* sales (MCD), which include franchisees' sales. |
 | `adjusted` | bool | True for non-GAAP adjusted / core / comparable EPS. False for GAAP or reported. Always false for revenue. |
 | `basis` | `ex_fx_or_mna` \| `reported` | `ex_fx_or_mna` = constant currency, operational, organic, comparable or FX-neutral. |
 | `scope` | `company` \| `segment` | Segment- or product-level guidance is `segment`. |
-| `period` | `{"type": "fiscal_year" \| "quarter" \| "other", "fiscal_year": int, "quarter": int \| null}` | Uses the company's own fiscal labels. |
-| `low`, `high` | number \| null | Point estimate: low = high. "At least X": low = X, high = null. "Up to X": low = null, high = X. |
+| `period` | `{"type": "fiscal_year" \| "quarter" \| "other", "fiscal_year": int, "quarter": int \| null}` | Uses the company's own fiscal labels (L8). |
+| `low`, `high` | number \| null | Point estimate: low = high. Open bounds: see L9. |
 | `unit` | `usd` \| `usd_per_share` \| `pct_growth` \| `pct` \| `bps` \| `band` \| `other` | |
 | `band` | band name (table below) \| null | Only when `unit` = `band`. |
+| `column` (new) | str \| null | For a table value: the header of its column, e.g. "Q3'26 Forecast" (T2). |
 | `prior_low`, `prior_high`, `prior_band` | number / band \| null | Only filled when the release itself states the prior. |
 | `prior_source` | `in_release` \| `none` | |
-| `quote` | str | An exact substring of the section text. It becomes the citation. |
+| `prior_as_of` (new) | date \| null | The date the release gives for its prior, e.g. "As of January 27, 2026" → 2026-01-27; "Original from 2.19.2026" → 2026-02-19. |
+| `quote` | str | An exact substring of the stored section text, table separators included (T1). It becomes the citation. |
 
 ### Band mapping (growth bands → % growth range)
 Code maps every band to a `pct_growth` range, so bands and numbers can be compared. Declines
@@ -102,8 +143,11 @@ mirror growth with negative values.
 L1. **A guidance item is** a forward-looking statement by the company that gives a named metric
     for a specific **future** period, with a number, a range or a growth band.
 
-L2. **These are not items:**
+L2. **These are not items, and not priors either:**
 - Safe-harbor / forward-looking-statement boilerplate.
+- **Results tables and year-over-year comparisons.** MCD 0000063908-26-000067 reports Q2 2026
+  EPS against Q2 2025 EPS ($3.32 vs $3.14). That is "now vs a year ago" for results, not "new
+  vs prior guidance". MCD's guidance is the separate "Outlook" section of EX-99.2.
 - Results compared to old guidance. AMD 0000002488-22-000163: "Preliminary third quarter
   revenue of approximately $5.6 billion, lower than prior outlook of $6.7 billion" is a miss,
   not a guidance cut.
@@ -129,8 +173,9 @@ L4. **One item per stated variant.** When a release gives both reported and cons
 
 L5. **Prior values come only from the release text.** They are filled only when the text states
     the prior value: "previously", "prior outlook of", "versus our previous guidance of", or a
-    prior/original column. Otherwise `prior_source` = `none`. Prior values are never inferred:
-    "raised by $1.5 billion at the midpoint" does not fill them.
+    prior/original/"As of <earlier date>" column. Otherwise `prior_source` = `none`. Prior values
+    are never inferred: "raised by $1.5 billion at the midpoint" does not fill them. If the
+    release dates its prior, fill `prior_as_of`.
 
 L6. **Withdrawals.** Each "withdraws", "suspends" or "no longer provides" is recorded with its
     scope. This includes a withdrawal the release says happened since the last earnings release:
@@ -143,9 +188,66 @@ L7. **`rebased` = true** only when the release says the guidance was recast for 
     change. JNJ 0000200406-23-000091 is an example: "providing updated financials and 2023
     guidance following completion of the Kenvue Separation".
 
+L8. **Fiscal labels are the company's, not the calendar's.** WMT 0000104169-26-000095
+    (2026-05-21) guides "Fiscal year 2027" and "Q2 FY27". WMT's fiscal 2027 ends in January
+    2027, so it is mostly calendar 2026, but the item is `fiscal_year` = 2027. Priors are matched
+    on the same labels, so the release and its prior must use the company's labels consistently.
+
+L9. **Open bounds.** "At least X", "greater than X", "more than X", "> X" and "≥ X" all mean
+    low = X, high = null. "Up to X", "less than X", "< X" and "≤ X" all mean low = null,
+    high = X. The difference between strict and non-strict is ignored.
+    UNH 0000731766-26-000191: "Adjusted Earnings per Share (1) > $17.75" → low 17.75, high null.
+
+### Tables (stage 1)
+T1. **Stored table text.** Phase 1 stores a table row as one line, with cells separated by " | "
+    and rows separated by newlines:
+    `Adjusted EPS | $2.75 to $2.85 | Unchanged` (WMT 0000104169-26-000095). The quote is the
+    whole row, copied exactly as stored, " | " included. A browser copy (tabs, "$" in its own
+    cell) will not match.
+
+T2. **Only forecast columns are guidance.** A table can hold past actuals next to a forecast.
+    NFLX 0001065280-26-000211's header is
+    `(in millions except per share data) | Q2'25 | Q3'25 | Q4'25 | Q1'26 | Q2'26 | Q3'26 Forecast`.
+    In the row `Diluted EPS | 0.72 | 0.59 | 0.56 | 1.23 | 0.80 | 0.82`, only the last value (0.82,
+    the "Q3'26 Forecast" column) is an item. The first five are results.
+    - The item records `column` = "Q3'26 Forecast", and its quote is the whole row, because a
+      quote must be one contiguous piece of text.
+    - A column is guidance only if its header names a future period with a word like Forecast,
+      Outlook, Guidance, Expected or Current/"As of <this release's date>". A header that names
+      an earlier date ("Prior", "Original from 2.19.2026", "As of January 27, 2026") holds the
+      prior.
+
+T3. **"Unchanged" cells copy the prior column.** WMT 0000104169-26-000095: header
+    `Consolidated metric | Original from 2.19.2026 | As of 5.21.2026`, row
+    `Adjusted EPS | $2.75 to $2.85 | Unchanged`. The item gets low 2.75, high 2.85 (the current
+    value), prior_low 2.75, prior_high 2.85, prior_as_of 2026-02-19. Leaving the current value
+    empty would turn a `maintained` into a missing item. Other relative cells are resolved the
+    same way:
+    - "Unchanged from original guidance": copy the original values.
+    - "High-end of original": low = high = the original high.
+    - "Lower-end of original": low = high = the original low.
+    - "High-end or slightly above original guidance": low = the original high, high = null.
+      This is WMT 0000104169-24-000088's adjusted EPS cell: "High-end or slightly above
+      original guidance | $2.23 to $2.37" → low 2.37, high null.
+
+### Citation matching for table quotes (for Phase 2's citation checker)
+A citation's offsets are always relative to one section's stored text (see
+`notes/data-notes.md`). The checker:
+1. Tries an **exact** substring match of the quote in the section text.
+2. If that fails, tries a **normalized** match. Both strings are normalized the same way: Unicode
+   NFKC, curly quotes → straight quotes, every "|" and tab → a space, then each run of
+   whitespace → one space. The match is found in the normalized text, and its offsets are mapped
+   back to the original text with an index map built during normalization.
+3. Stores `match_type` = `exact` or `normalized` with the citation. Nothing looser (no edit
+   distance): a quote that fails both steps counts as a **citation failure** in Phase 3.
+
+This makes a browser-copied row like `Adjusted EPS	$2.75 to $2.85	Unchanged` (tabs) match the
+stored `Adjusted EPS | $2.75 to $2.85 | Unchanged`.
+
 ## Rules for code (stage 2)
 
-Inputs: every release for one ticker, sorted by `accepted_at`, each with its stage 1 output.
+Inputs: every release for one **ticker** (all its CIKs, see the XOM note), sorted by
+`accepted_at`, each with its stage 1 output.
 
 ```
 C1  if a withdrawal with scope = company exists for period P
@@ -166,12 +268,17 @@ C3  GROUP candidates by (metric_class, period), plus the lowercased metric text 
     then order of appearance.
 
 C4  prior(variant):
-      if prior_source = in_release: use the variant's own prior_* values
-      else if the release has rebased = true: none
-      else if the release lists a company withdrawal for this period (L6): none   ("reinstated")
-      else: the item with the same key (group key + adjusted + basis) in the MOST RECENT
-            EARLIER release that has one. If an earlier release has several items with the
-            same key, match the n-th with the n-th, in order of appearance.
+      if the release lists a company withdrawal for this period (L6): none   ("reinstated")
+      earlier  = the item with the same key (group key + adjusted + basis) in the MOST RECENT
+                 EARLIER release that has one (if that release has several same-key items,
+                 match the n-th with the n-th, in order of appearance)
+      stated   = the variant's own prior_* if prior_source = in_release
+      if the release has rebased = true: stated, or none   (old releases are not like-for-like)
+      elif earlier and stated and stated.prior_as_of is after earlier's release date: stated
+                 (a guidance update we don't have, e.g. at an investor day)
+      elif earlier: earlier; if stated exists and its value differs, note "stale in-release prior"
+      elif stated: stated
+      else: none
     comparable(a, b): same unit, or one is band and the other pct_growth.
 
 C5  For the primary group, walk its variants in order:
@@ -184,7 +291,7 @@ C5  For the primary group, walk its variants in order:
       else                                                 -> initiated
 
 C6  value(x): bands are mapped to their range first (band mapping table);
-              (low + high) / 2 if both are set, else whichever bound is set
+              (low + high) / 2 if both are set; else the one bound that is set (L9)
     Within-band rule: if exactly one side is a band and the other side's value lies inside
     the band's range (inclusive)                           -> maintained
     Otherwise compare value(new) with value(prior), both rounded to 4 decimals:
@@ -200,7 +307,7 @@ C8  comparable_direction: walk ALL groups in C3 order, and the variants inside e
 ```
 
 Also stored for each label: the primary item, the prior it was compared with, where that prior
-came from (`in_release` / `previous_release`), the note, and `mixed`.
+came from (`previous_release` + its accession, or `in_release`), the note, and `mixed`.
 
 ### What the rules mean
 1. **Metric priority is fixed** (see Pre-declared analysis plan). Several EPS variants of the
@@ -211,50 +318,89 @@ came from (`in_release` / `previous_release`), the note, and `mixed`.
 2. **Full-year comes before quarterly within a metric.** Companies that only guide the next
    quarter (AMZN, NVDA, AMD, INTC; META for revenue) get `initiated` every quarter. For them,
    `comparable_direction` often still has a value (e.g. a full-year tax rate or expense range).
-3. **Ranges are compared by midpoint. Any change counts; there is no tolerance in v0.1.**
+3. **Ranges are compared by midpoint. Any change counts; there is no tolerance in v0.2.**
    Narrowing around the same midpoint is `maintained`.
-4. **Currency and M&A:** within a group, the ex-FX / organic variant is preferred (C3 variant
+4. **Open bounds count as their bound (L9, C6).** A range against an open bound compares the
+   range's midpoint with the bound. UNH 0000731766-26-000191: $19.50-20.00 (19.75) vs
+   "Greater Than $18.25" (18.25) → `raised`. Known edge: if "at least $18.25" is replaced by
+   $18.00-19.00, the midpoint 18.50 counts as `raised`, even though the new low end is below the
+   old floor. Comparing the two floors instead would mislabel WMT 0000104169-24-000131
+   ($2.35-2.43 after "high-end or slightly above" $2.37, a raise) as `lowered`. So v0.2 keeps
+   the midpoint.
+5. **Currency and M&A:** within a group, the ex-FX / organic variant is preferred (C3 variant
    order).
-5. **Segment guidance** is used only when there is no company guidance (C2).
-6. **Direction is numeric, not good or bad news.** Lower expense guidance is `lowered`.
-7. **Prior lookup** goes back to the most recent earlier release with the same key, not only
+6. **Segment guidance** is used only when there is no company guidance (C2).
+7. **Direction is numeric, not good or bad news.** Lower expense guidance is `lowered`.
+8. **Which prior wins (C4): the most recent earlier release in our data, not the prior the
+   release states.**
+   - Why: Phase 4 measures how the market reacts to *new* information. Right before a release,
+     the market knows the latest public guidance, not the one the company chooses to compare
+     with.
+   - UNH 0000731766-26-000191's prior column is "As of January 27, 2026" (> $17.75), and it
+     skips the April release (0000731766-26-000121), which had already raised adjusted EPS to
+     "Greater Than $18.25". Measured against January, July's raise looks bigger than it was. A
+     stale column could even flip the direction.
+   - The stated prior is still extracted. It is used when our data has no earlier match (e.g.
+     the first release in our window), when it is dated after the earlier release (an update we
+     don't have), or after a rebase. A difference from the earlier release is recorded as
+     "stale in-release prior", so Phase 3 can count how often it happens.
+   - Known limit: an *undated* stated prior from an update we don't have (e.g. "previously",
+     after an investor day) loses to our older release.
+9. **Prior lookup** goes back to the most recent earlier release with the same key, not only
    the release right before. A quarter with no guidance in between would otherwise make the
    next update look like `initiated`.
 
 ## Worked examples (future stage-2 unit tests)
 How to use this table: each test hand-builds the stage 1 items from the quoted text, runs stage
-2, and checks both fields. All numbers below were read from `data/filings.jsonl`.
+2, and checks both fields. All numbers below were read from `data/filings.jsonl`. "Prior from"
+is the release C4 uses.
 
 | # | Ticker, accession | Expected `guidance_direction` | Expected `comparable_direction` | Why (primary item vs prior) |
 |---|-------------------|-------------------------------|-------------------------------|-----------------------------|
-| 1 | PEP 0000077476-21-000041 | raised | raised | FY2021 core cc EPS 11% vs "high-single-digit" (7-9, value 8), prior in release |
-| 2 | PEP 0000077476-23-000060 | raised | raised | FY2023 core cc EPS 13% vs 12%, prior in release. The initial 2024 outlook ranks later (higher fiscal year). |
-| 3 | PFE 0000078003-25-000149 | raised | raised | FY2025 adj EPS $3.00-3.15 (3.075) vs $2.90-3.10 (3.00) in 0000078003-25-000136 |
-| 4 | WMT 0000104169-24-000131 | raised | raised | FY25 adj EPS $2.35-2.43 (2.39) vs $2.23-2.37 (2.30), prior column in release. The new Q3 guidance ranks after FY. |
-| 5 | JNJ 0000200406-22-000081 | raised | raised | FY2022 adj operational EPS $10.70-10.75 (10.725) vs $10.65-10.75 (10.70), prior in release. The operational variant beats reported adj EPS. |
-| 6 | PEP 0000077476-25-000022 | lowered | lowered | FY2025 core cc EPS "approximately even" (0) vs "mid-single-digit" (5), prior in release |
-| 7 | HD 0000354950-23-000110 | lowered | lowered | FY2023 diluted EPS -7% to -13% (-10) vs "mid-single digits" decline (-4 to -6; -10 is outside the band) from 0000354950-23-000025. Sales also lowered (flat → -2% to -5%). `mixed` = false. |
-| 8 | HD 0000354950-24-000189 | lowered, `mixed` = true | lowered | Adj EPS (-1% to -3%) has no prior, so the GAAP diluted EPS variant is used: -2% to -4% (-3) vs +1% in 0000354950-24-000118. Total sales were raised (SRS acquisition). |
+| 1 | PEP 0000077476-21-000041 | raised | raised | FY2021 core cc EPS 11% vs "high-single-digit" (7-9, value 8); the release's "previous guidance" matches the April release |
+| 2 | PEP 0000077476-23-000060 | raised | raised | FY2023 core cc EPS 13% vs 12% ("previously 12 percent"). The initial 2024 outlook ranks later (higher fiscal year). |
+| 3 | PFE 0000078003-25-000149 | raised | raised | FY2025 adj EPS $3.00-3.15 (3.075) vs $2.90-3.10 (3.00), prior from 0000078003-25-000136 |
+| 4 | WMT 0000104169-24-000131 | raised | raised | FY25 adj EPS $2.35-2.43 (2.39) vs "High-end or slightly above original guidance" ($2.23-2.37 → ≥ 2.37, T3), prior from 0000104169-24-000088 (C4: not the release's own "original" column). The new Q3 guidance ranks after FY. |
+| 5 | JNJ 0000200406-22-000081 | raised | raised | FY2022 adj operational EPS $10.70-10.75 (10.725) vs $10.65-10.75 (10.70); the prior column matches 0000200406-22-000063. The operational variant beats reported adj EPS. |
+| 6 | PEP 0000077476-25-000022 | lowered | lowered | FY2025 core cc EPS "approximately even" (0) vs "mid-single-digit" (5) |
+| 7 | HD 0000354950-23-000110 | lowered | lowered | FY2023 diluted EPS -7% to -13% (-10) vs "mid-single digits" decline (-4 to -6; -10 is outside the band), prior from 0000354950-23-000025. Sales also lowered. `mixed` = false. |
+| 8 | HD 0000354950-24-000189 | lowered, `mixed` = true | lowered | Adj EPS (-1% to -3%) has no prior, so the GAAP diluted EPS variant is used: -2% to -4% (-3) vs +1%, prior from 0000354950-24-000118. Total sales were raised (SRS acquisition). |
 | 9 | HD 0000354950-23-000228 | maintained | maintained | FY2023 diluted EPS -9% to -11% vs -7% to -13% (both -10). Narrowed. |
-| 10 | JNJ 0000200406-22-000063 | maintained | maintained | Adj operational EPS $10.65-10.75 vs $10.60-10.80 (both 10.70), prior in release. Narrowed. |
+| 10 | JNJ 0000200406-22-000063 | maintained | maintained | Adj operational EPS $10.65-10.75 vs $10.60-10.80 (both 10.70). Narrowed. |
 | 11 | JNJ 0000200406-22-000038 | maintained | maintained | Adj operational EPS $10.60-10.80 in both columns. The COVID-19 vaccine withdrawal is segment scope. |
 | 12 | PEP 0000077476-25-000046 | maintained | maintained | Core cc EPS "approximately even" vs the same in 0000077476-25-000022. The reported-FX core EPS variant (-1.5% vs -3%) is not used, because the ex-FX variant has a prior. |
-| 13 | DIS 0001744489-26-000056 | maintained | maintained | Adj EPS growth ~12% (excluding 53rd week) and ~16% (including) vs the same in 0001744489-26-000036. These are two same-key items, matched n-th to n-th. |
+| 13 | DIS 0001744489-26-000056 | maintained | maintained | Adj EPS growth ~12% (excluding 53rd week) and ~16% (including) vs the same in 0001744489-26-000036. Two same-key items, matched n-th to n-th. |
 | 14 | HD 0000354950-22-000025 | initiated | null | First FY2022 guidance. No earlier HD release has FY2022 items. |
 | 15 | NVDA 0001045810-26-000073 | initiated | maintained | Q3 FY2027 revenue is new. Comparable: FY2027 tax rate 16.0-18.0% vs 16.0-18.0% in 0001045810-26-000051. |
-| 16 | META 0001326801-22-000054 | initiated | lowered | Q2 2022 revenue is new. Comparable: FY2022 total expenses $87-92B vs $90-95B, prior in release. |
-| 17 | NFLX 0001065280-26-000211 | initiated | maintained | Q3 2026 diluted EPS forecast is new. Comparable: FY2026 revenue $51.0-51.4B (51.2) vs $50.7-51.7B (51.2) in 0001065280-26-000137. |
+| 16 | META 0001326801-22-000054 | initiated | lowered | Q2 2022 revenue is new. Comparable: FY2022 total expenses $87-92B vs $90-95B. |
+| 17 | NFLX 0001065280-26-000211 | initiated | maintained | Q3 2026 diluted EPS 0.82 ("Q3'26 Forecast" column, T2) is new. Comparable: FY2026 revenue $51.0-51.4B (51.2) vs $50.7-51.7B (51.2) in 0001065280-26-000137 (prior verified by hand; also hand label 3). |
 | 18 | UNH 0000731766-25-000228 | initiated, note "reinstated" | null | The release says the 2025 outlook was suspended on 2025-05-13, so the April items (0000731766-25-000123) are not used. |
 | 19 | PEP 0000077476-21-000009 | prior_unknown | null | First PEP release in our window. It gives 2021 guidance with no stated prior. |
 | 20 | JNJ 0000200406-21-000006 | prior_unknown | null | First JNJ release in our window, same situation. |
 | 21 | MSFT 0001193125-26-436122 | not_provided | null | Guidance is only on the call. |
 | 22 | AAPL 0000320193-26-000024 | not_provided | null | No forward-looking numbers. |
 | 23 | AMD 0000002488-22-000163 | not_provided | null | A preliminary estimate for an ended quarter is not guidance (L2). |
+| 24 | KO 0001628280-26-049922 (2026-07-28) | raised | raised | Hand label 1. FY2026 comparable cc EPS excl. A&D (adjusted, ex-FX): "7% to 8% growth" (7.5) vs 6% to 7% (6.5), prior from 0001628280-26-027723 ("growth of 6% to 7%"), the same as the release's "Prior" column. The reported-basis comparable EPS (9-10% vs 8-9%) also rose, so `mixed` = false. |
+| 25 | WMT 0000104169-26-000095 (2026-05-21) | maintained | maintained | Hand label 2. FY2027 (L8) adjusted EPS "Unchanged" → $2.75-2.85 (T3) vs $2.75-2.85 in 0000104169-26-000032. The new Q2 FY27 guidance ranks after FY. |
+| 26 | MCD 0000063908-26-000067 (2026-08-04) | maintained | maintained | Hand label 4, which said `not_provided`; corrected here. EX-99.2's "Outlook" gives FY2026 items: "net restaurant unit expansion will contribute approximately 2.5% to 2026 Systemwide sales growth", SG&A ~2.2% of Systemwide sales, operating margin "mid-to-high 40%", and more. All are `other`. The first group (unit expansion, 2.5%) equals 2.5% in 0000063908-26-000048. The Q2 2026 vs Q2 2025 EPS table is a result (L2). |
+| 27 | UNH 0000731766-26-000191 (2026-07-16) | raised, note "stale in-release prior" | raised | Hand label 5. FY2026 adj EPS $19.50-20.00 (19.75) vs "Greater Than $18.25" (18.25, L9) from 0000731766-26-000121, **not** the release's "As of January 27, 2026" column (> $17.75; C4, rule 8). |
 
 No real release exercises `withdrawn` or "unit mismatch". These two cases need synthetic test
 items:
 - a company withdrawal of FY guidance with no replacement → `withdrawn`;
 - a prior in `usd` with a new value in `pct_growth` → `prior_unknown`, note "unit mismatch".
+
+## Hand-label check of v0.1 (5 releases, 2026-11-26)
+| Hand label | Your label | Expected under v0.2 | Agree? | What changed in the guide |
+|------------|------------|---------------------|--------|---------------------------|
+| 1 KO 0001628280-26-049922 | raised | raised | yes | T1 (" | " in quotes), citation matching. The filing date is 2026-07-28, not 07-16. |
+| 2 WMT 0000104169-26-000095 | maintained | maintained | yes | T3 (Unchanged), L8 (fiscal labels) |
+| 3 NFLX 0001065280-26-000211 | initiated / maintained | initiated / maintained | yes | T2 (forecast column), checklist step 3 (prior in a bullet; check the date) |
+| 4 MCD 0000063908-26-000067 | not_provided | **maintained** | **no** | The guidance is in EX-99.2's "Outlook" section. Checklist step 1 now says to search EX-99.2. L2 (results tables) |
+| 5 UNH 0000731766-26-000191 | raised (prior > $17.75) | raised (prior > $18.25) | label yes, prior no | L9 (open bounds), C4 and rule 8 (most recent release wins), image note |
+
+Agreement on the label: 4/5. Agreement on label and prior: 3/5. This is too small a sample to
+estimate accuracy; it was used to find gaps in the guide.
 
 ## Rough frequency across our companies (regex scan, NOT hand labels)
 These numbers come from a keyword scan of headlines and EX-99 text, plus spot reads of 587
@@ -276,7 +422,7 @@ Approximate overall shares:
 - `initiated` ~30%
 - `raised` ~15%
 - `maintained` ~12%
-- `lowered` ~5%
+- `lowered` ~5% (about 30 releases)
 - `prior_unknown` ~3% (at most one per guiding company)
 - `withdrawn` 0%
 
@@ -293,11 +439,12 @@ windows, so all 24 XOM earnings releases are in the data.
 ## Notes for Phase 3 (hand labels)
 - **Stratify the hand-label sample by predicted class**, with a fixed quota per class.
   `raised` + `lowered` are only about 20% of releases, so a uniform sample would contain few of
-  them.
+  them. `lowered` has only ~30 releases in the whole population, which caps its quota.
 - **The sample must include releases predicted `not_provided`, `initiated` and
   `prior_unknown`.** A raise or cut that the pipeline missed is hidden in those strata. Without
   them we can measure precision (are predicted raises real?), but not recall (how many real
-  raises did we catch?).
+  raises did we catch?). Hand label 4 (MCD) shows that real guidance can hide in a release that
+  looks like `not_provided`.
   - To estimate recall for `raised`: count the true raises found in each stratum, weight each
     count by its stratum's share of all releases, and divide the correctly predicted raises by
     that weighted total.
@@ -308,16 +455,68 @@ windows, so all 24 XOM earnings releases are in the data.
 - A hand label records the primary item and the prior it was compared with. A disagreement can
   then be traced to stage 1 (wrong items) or stage 2 (a wrong rule).
 
+### Labeling time (planning estimate)
+**Measured:** 5 releases in ~44 minutes, mean 8.8 min (3 to 15). These were first attempts, 4 of
+5 were partly assisted, and 1 label was wrong (MCD). So 8.8 min is a rough number, not a rate.
+
+The two faster rates below are **assumptions**, not measurements; re-measure them on the first
+20 Phase 3 labels.
+
+| Labels | No checklist (8.8 min) | With checklist (assumed ~6 min) | Checklist + viewer tool (assumed ~4 min) |
+|--------|------------------------|--------------------------------|------------------------------------------|
+| 150 | 22.0 h | 15.0 h | 10.0 h |
+| 100 | 14.7 h | 10.0 h | 6.7 h |
+| 150 + 30 double-labeled (agreement check) | 26.4 h | 18.0 h | 12.0 h |
+
+Options:
+- **A. Smaller sample (100).** This saves about a third of the time. The cost is wider
+  per-class intervals: with ~15-20 labels per class, a 95% Wilson interval around 85% is roughly
+  ±15-18 points.
+- **B. A read-only viewer script** (e.g. `scripts/label_view.py ACCESSION`, not built yet). It
+  would print the release's sections with every search term from checklist step 1 highlighted,
+  and the same for the ticker's previous release, with the day gap shown (step 3). It would
+  also fill a label template with the accession numbers. Deliberately, it shows **no** LLM
+  output: pre-filled answers would anchor the labeler, and the hand labels would no longer be
+  an independent check.
+- **C. Hand-label the stage 1 items, and let stage 2 code compute the label.** This is fastest
+  and tests stage 1 directly. But the final label is then not checked independently of stage 2,
+  which only has unit tests. It's better used for a subset than for everything.
+- **Recommendation:** B, plus the checklist, at 150 labels (~10-12 h), with a double-labeled
+  subset of 30 to measure agreement. Drop to 100 only if the measured time per label stays
+  above ~6 min.
+
+## Follow-ups (not part of the labeling rules)
+- **Phase 1 footer filter: remove "Page N of M" markers.** UNH's releases carry "Page 1 of 17"
+  style markers that `strip_page_noise` keeps: 196 markers in 23 sections, all UNH. parse.py is
+  not changed in this step. When it is fixed, rerun the miss report and add a RESULTS.md round.
+- Build the viewer script (option B above) before Phase 3 starts.
+
 ## Known limitations
 - If a period's guidance started before our window and the first in-window release does not
   mention it, a later update is labeled `initiated` instead of a direction (C5 only covers the
   first release).
 - If stage 1 misses an item in an earlier release, stage 2 can label a later update `initiated`.
 - A withdrawal made outside an earnings release is only seen if a later release mentions it (L6).
+- An undated stated prior from an update outside our data loses to our older release (rule 8).
 - Quarterly-only guiders always get `initiated`, so ~20% of releases carry no primary direction.
 - Numbers near a band edge are coarse. "Low-single-digit" (1-3) vs a new 3.5% counts as `raised`.
+- A range that replaces an open bound is compared by its midpoint (rule 4).
 
 ## Changelog
+- **v0.2 (2026-11-26)**, from 5 hand labels:
+  - New one-page labeler checklist at the top.
+  - Tables: T1 (" | " in stored text), T2 (only forecast columns; NFLX), T3 ("Unchanged" and
+    other relative cells; WMT), plus the citation-matching spec (exact, then normalized).
+  - L8 fiscal labels (WMT FY2027); L9 open bounds (">", "≥", "at least"), with rule 4 for a
+    range vs an open bound.
+  - L2: results tables and year-over-year comparisons are not guidance or priors (MCD).
+  - **C4 changed:** the most recent earlier release now beats the release's own stated prior,
+    unless the stated prior is dated later. New note "stale in-release prior". New stage 1
+    fields `prior_as_of` and `column`.
+  - `metric_class`: contributions to Systemwide sales are `other`.
+  - Worked examples 24-27 added (hand labels 1, 2, 4, 5; hand label 3 = example 17).
+    Example 4's prior now comes from the May 2024 release.
+  - Hand-label check table, labeling-time estimate, follow-ups ("Page N of M", viewer script).
 - **v0.1, data update (2026-11-24):** XOM's 22 older releases added (RESULTS round 4); XOM moved
   to the full-year "other" group; stage 2 groups releases by ticker across CIKs.
 - **v0.1 (2026-11-24)**

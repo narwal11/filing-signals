@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
 
-from edgar import EdgarClient, Filing, SecAccessDeniedError
+from edgar import CIK_HISTORY_PATH, CikWindow, EdgarClient, Filing, SecAccessDeniedError, read_cik_history
 from parse import Section, html_to_text, split_sections, strip_page_noise
 
 ROOT = Path(__file__).resolve().parent
@@ -147,9 +147,24 @@ def select_filings(
     since: date | None,
     earnings_only: bool,
     max_per_ticker: int | None,
+    cik_history: dict[str, list[CikWindow]] | None = None,
 ) -> list[Filing]:
-    """List the filings to process for one ticker, oldest first."""
-    filings = client.list_filings(ticker, forms, since=since)
+    """List the filings to process for one ticker, oldest first.
+
+    A ticker in `cik_history` is listed once per CIK, each only inside its own date window.
+    The windows don't overlap, so a filing co-filed under both CIKs is kept only once.
+    """
+    windows = (cik_history or {}).get(ticker.strip().upper())
+    if windows:
+        filings = []
+        for window in windows:
+            # The later of the two start dates (either may be None = no limit).
+            start = max((d for d in (since, window.valid_from) if d is not None), default=None)
+            log.info("%s: CIK %d, filed %s to %s", ticker, window.cik, start or "start", window.valid_to or "now")
+            filings += client.list_filings_for_cik(window.cik, ticker, forms, since=start, until=window.valid_to)
+        filings.sort(key=lambda f: f.filed_date)
+    else:
+        filings = client.list_filings(ticker, forms, since=since)
     if earnings_only:
         # Most 8-Ks are about other things (executive changes, deals); keep only Item 2.02.
         filings = [f for f in filings if f.form != "8-K" or "2.02" in f.items]
@@ -170,6 +185,7 @@ def run(
     jsonl_path: Path,
     earnings_only: bool = True,
     max_per_ticker: int | None = None,
+    cik_history: dict[str, list[CikWindow]] | None = None,
 ) -> Stats:
     """Process every filing and append one JSON line each. One failure never stops the run."""
     stats = Stats()
@@ -186,7 +202,7 @@ def run(
 
         for ticker in tickers:
             try:
-                filings = select_filings(client, ticker, forms, since, earnings_only, max_per_ticker)
+                filings = select_filings(client, ticker, forms, since, earnings_only, max_per_ticker, cik_history)
             except SecAccessDeniedError:
                 raise  # blocked by the SEC: stop the whole run instead of trying the next ticker
             except Exception as error:
@@ -265,6 +281,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-per-ticker", type=positive_int, metavar="N",
                         help="only the most recent N filings of each form per ticker (handy for trial runs)")
     parser.add_argument("--all-8ks", action="store_true", help="include 8-Ks without Item 2.02 (default: earnings only)")
+    parser.add_argument("--cik-history", type=Path, default=CIK_HISTORY_PATH,
+                        help="CSV of tickers whose company changed CIK (default: cik_history.csv)")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging, with tracebacks")
     args = parser.parse_args(argv)
     if not args.tickers and not args.tickers_file:
@@ -285,6 +303,10 @@ def main(argv: list[str] | None = None) -> int:
         tickers = read_tickers(args.tickers, args.tickers_file)
     except OSError as error:
         sys.exit(f"Cannot read the tickers file: {error}")
+    try:
+        cik_history = read_cik_history(args.cik_history)
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f"Cannot read the CIK history file: {error!r}")
     log.info("%d tickers, forms %s, since %s", len(tickers), " ".join(args.forms), args.since)
 
     try:
@@ -297,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.jsonl,
                 earnings_only=not args.all_8ks,
                 max_per_ticker=args.max_per_ticker,
+                cik_history=cik_history,
             )
     except SecAccessDeniedError as error:
         # Every finished filing is already on disk (run() flushes after each one); re-running resumes.

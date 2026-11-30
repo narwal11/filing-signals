@@ -4,8 +4,10 @@
 
 **Dataset (rounds 0-2):** 25 large-cap tickers, filings since 2021-01-01:
 142 10-Ks, 422 10-Qs, 583 earnings 8-Ks (Item 2.02).
-**Dataset (round 3, current):** the same 25 tickers: 143 10-Ks, 430 10-Qs, 587 earnings 8-Ks
+**Dataset (round 3):** the same 25 tickers: 143 10-Ks, 430 10-Qs, 587 earnings 8-Ks
 (see the note on round 3 totals below).
+**Dataset (rounds 4-5, current):** the same 25 tickers, now with XOM's filings under its
+predecessor CIK 34088: 149 10-Ks, 446 10-Qs, 609 earnings 8-Ks (see the note on rounds 4-5).
 
 **Expected sections:**
 - 10-K: Item 1A (Risk Factors), Item 7 (MD&A), Item 7A (Market Risk)
@@ -21,6 +23,8 @@
 | 1     | Title fallback for annual-report-style 10-Ks (MCD, INTC) | 7.0% (10/142)  | 0.0% (0/422) | 1.0% (6/583) |
 | 2     | Tolerant titles, footer cleanup, stricter min-length check; 7A made optional; 8-K body text accepted as coverage | 0.0% (0/142) | 0.0% (0/422) | 0.0% (0/583) |
 | 3     | Boundary fixes from spot check A: 8-K items end at SIGNATURES / exhibit index, combined 8-K headings, title fallback skips the table of contents; page-noise and SEC exhibit-header removal; heading line kept in section text | 0.0% (0/143) | 0.0% (0/430) | 0.0% (0/587) |
+| 4     | Data, no parser change: XOM filings before 2026-07-01 ingested from predecessor CIK 34088 (`cik_history.csv`) | 4.0% (6/149) | 0.0% (0/446) | 0.0% (0/609) |
+| 5     | Classifier: "Reference is made to" counts as a pointer phrase, so XOM's 10-K Item 7 is non-standard instead of too short | 0.0% (0/149) | 0.0% (0/446) | 0.0% (0/609) |
 
 Note on round 3 totals: the counts rose from 142/422/583 to 143/430/587 (and non-standard from
 47 to 48) because 13 filings came out after round 2 (AAPL 10-K and 8-K; 10-Qs from AMD, MCD, PFE,
@@ -34,13 +38,38 @@ GS, PFE: exhibit index and signatures removed). Round 3 usable coverage: 10-K 91
 10-Q 91.6% (394/430), 8-K 100.0% (587/587); non-standard 48 filings (JPM 6 10-Ks and 18 10-Qs,
 INTC 18 10-Qs, CVX 6 10-Ks).
 
+Note on rounds 4-5 (not comparable with rounds 0-3: the dataset changed). XOM moved to a new
+CIK (2115436, ExxonMobil Holdings Corporation) in a redomiciliation on 2026-07-01. The SEC
+ticker file only knows the new CIK, so rounds 0-3 had only 4 XOM filings (from 2026-07-31 on)
+and no XOM 10-K at all. Round 4 adds 44 filings from the old CIK 34088 (6 10-Ks, 16 10-Qs,
+22 earnings 8-Ks). `scripts/compare_runs.py` against the round 3 file shows all 1,160 earlier
+filings identical. The co-filed Q2 2026 10-Q appears under both CIKs and is kept once, under
+the successor. All 22 new 8-Ks and 16 new 10-Qs are ok.
+- All 6 new 10-Ks are layout pointers, not parser misses. Item 7 is only "Reference is made to
+  the section entitled 'Management's Discussion and Analysis ...' in the Financial Section of
+  this report" (264 characters).
+- Round 4 counts them as too short (miss rate 4.0%). Round 5 teaches the pointer detector this
+  phrase, which moves them to non-standard, like CVX. The ok counts did not change between
+  rounds 4 and 5 (131 / 410 / 609), and no other filing changed outcome (non-standard went from
+  48 to 54, exactly these 6).
+- Usable coverage, rounds 4 and 5: 10-K 87.9% (131/149), 10-Q 91.9% (410/446), 8-K 100.0%
+  (609/609). The 10-K figure is lower than round 3's 91.6% because XOM's 10-Ks really have no
+  MD&A in Item 7, not because anything got worse.
+
 Note: of the 22 original misses, 10 were fixed by parser changes alone (INTC 6, COST 4).
 6 MCD filings had 1A and 7 fixed by the parser, with 7A reclassified as optional (MCD folds
 market risk into MD&A). 6 earnings 8-Ks were resolved by redefining coverage: 5 accepted
 via substantial 8-K body text (CVX ×2, BAC, GS, PFE) and 1 flagged as an SEC metadata
 mismatch (PFE 2023-12-14).
 
-**Non-standard layouts are excluded from the miss rate but reported here.** Round 3 (current):
+**Non-standard layouts are excluded from the miss rate but reported here.** Round 5 (current):
+18 of 149 10-Ks (12.1%) and 36 of 446 10-Qs (8.1%), 54 filings in all, from 4 companies: JPM
+(6 10-Ks, 18 10-Qs), INTC (18 10-Qs), CVX (6 10-Ks), XOM (6 10-Ks). **Usable coverage**,
+round 5: 10-K 87.9% (131/149), 10-Q 91.9% (410/446), 8-K 100.0% (609/609). Optional sections,
+round 5: 10-K Item 7A found in 96.0% (143/149); 10-Q Part II Item 1A found in 83.9% (374/446).
+None of XOM's 16 new 10-Qs has a Part II Item 1A.
+
+Round 3:
 12 of 143 10-Ks (8.4%) and 36 of 430 10-Qs (8.4%), 48 filings in all, use layouts the parser
 does not split (e.g., JPM's cross-reference format). **Usable coverage** (all expected sections
 found), round 3: 10-K 91.6% (131/143), 10-Q 91.6% (394/430), 8-K 100.0% (587/587).
@@ -55,7 +84,7 @@ Round 2, for comparison: 12 of 142 10-Ks (8.5%) and 35 of 422 10-Qs (8.3%), 47 f
 10-Q 91.7% (387/422), 8-K 100.0% (583/583). The difference is the one new JPM 10-Q described in
 the note on round 3 totals.
 
-Optional sections, round 3 (current; `python scripts/miss_report.py`): 10-K Item 7A found in
+Optional sections, round 3 (`python scripts/miss_report.py`): 10-K Item 7A found in
 95.8% (137/143); 10-Q Part II Item 1A found in 87.0% (374/430). Round 2: 7A 95.8% (136/142);
 Part II Item 1A 87.2% (368/422).
 
@@ -86,6 +115,13 @@ no INTC 10-K, so the documented INTC limitation is not reflected in its score.
 - **Earnings 8-Ks without Exhibit 99 (CVX, PFE, BAC, GS):** results are in the 8-K body.
 - **SEC metadata mismatch (PFE 2023-12-14):** tagged Item 2.02, but the document is Item 2.01.
 - **Non-standard layout (JPM):** Item 7 is a cross-reference to the MD&A elsewhere.
+- **Predecessor CIK not ingested (XOM):** the SEC ticker file maps a ticker to today's CIK
+  only. After ExxonMobil's 2026-07-01 redomiciliation, its 2021 to mid-2026 filings sat under
+  the old CIK 34088 and were never downloaded. Fixed in round 4 with `cik_history.csv` (one
+  date window per CIK). A check of all 25 tickers found no other CIK change inside the window.
+- **Pointer phrase not recognized (XOM 10-K):** "Reference is made to the section entitled ...
+  in the Financial Section" was not in the pointer wording list, so a pointer looked like a
+  too-short section. Fixed in round 5.
 - **Title-fallback sections end too late (INTC 1A, 7, 7A):** they stop only at the next standard
   title, so they run through non-standard headings ("Rule 10b5-1 Trading Arrangements",
   "Critical Accounting Estimates"). Found by spot check. **Known limitation, not fixed in round 3**
@@ -132,10 +168,16 @@ was checked by hand. Not fixed in round 3: no general fix was clean enough. Opti
   10-K, 10-Q and 8-K. An amendment can restate numbers the market saw, so this needs a decision
   before Phase 4 (backtest). It affects no measured rate above: all counts here cover original filings only.
 - The INTC 10-K section ends are documented under "Root causes found" above.
+- **`cik_history.csv` is maintained by hand.** It only covers CIK changes we know about (XOM
+  today). Companies that were acquired or delisted are not in the SEC ticker file at all; that
+  is Phase 3.5 (survivorship-free universe).
 
 ## Future work
-- **Resolve page pointers.** The non-standard-layout filings (47 in round 2, 48 in round 3: JPM
-  6 10-Ks and 18 10-Qs, INTC 18 10-Qs, CVX 6 10-Ks) only contain a pointer to where the MD&A is ("appears on pages
+- **Remove "Page N of M" markers in the page-noise filter.** UNH's releases carry markers like
+  "Page 1 of 17" that `strip_page_noise` keeps (196 markers in 23 sections, all UNH; found while
+  hand-labeling, 2026-11-26). Not changed yet; a fix needs a miss-report rerun and a new round.
+- **Resolve page pointers.** The non-standard-layout filings (47 in round 2, 48 in round 3, 54 in
+  round 5: JPM 6 10-Ks and 18 10-Qs, INTC 18 10-Qs, CVX 6 10-Ks, and from round 5 XOM 6 10-Ks) only contain a pointer to where the MD&A is ("appears on pages
   46-160", "presented in the Financial Table of Contents"). They stay classified as
   non-standard for now and are not recovered in this round. A fix would follow the pointer
   inside the same document, probably by splitting on page numbers from the filer's own index and

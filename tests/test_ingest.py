@@ -266,6 +266,55 @@ def test_max_per_ticker_must_be_a_whole_number_of_at_least_one(value, capsys):
     assert "--max-per-ticker" in capsys.readouterr().err
 
 
+def two_cik_client(tmp_path):
+    """A fake SEC where XOM moved from CIK 34088 to 2115436 on 2026-07-01.
+
+    Both CIKs list the co-filed Q2 2026 10-Q, like the real 0000034088-26-000093.
+    """
+    def submissions(name, rows):  # rows: (accession, form, filed, items)
+        recent = {
+            "accessionNumber": [r[0] for r in rows], "form": [r[1] for r in rows],
+            "filingDate": [r[2] for r in rows], "acceptanceDateTime": ["2026-01-01T12:00:00.000Z"] * len(rows),
+            "reportDate": [""] * len(rows), "items": [r[3] for r in rows], "primaryDocument": ["d.htm"] * len(rows),
+        }
+        return {"name": name, "filings": {"recent": recent, "files": []}}
+
+    co_filed = ("0000034088-26-000093", "10-Q", "2026-08-03", "")
+    routes = {
+        "/submissions/CIK0000034088.json": submissions("EXXON MOBIL CORP", [
+            ("0000034088-20-000001", "10-K", "2020-02-26", ""),  # before --since
+            ("0000034088-26-000010", "8-K", "2026-05-01", "2.02,9.01"),
+            co_filed,  # after the old CIK's window: must come from the new CIK only
+        ]),
+        "/submissions/CIK0002115436.json": submissions("ExxonMobil Holdings Corp", [
+            co_filed,
+            ("0002115436-26-000006", "8-K", "2026-07-31", "2.02,9.01"),
+        ]),
+    }
+    handler = lambda request: (httpx.Response(200, json=routes[request.url.path])
+                               if request.url.path in routes else httpx.Response(404))
+    return edgar.EdgarClient(httpx.Client(transport=httpx.MockTransport(handler)), cache_dir=tmp_path)
+
+
+def test_ticker_with_cik_history_is_listed_once_per_cik_inside_each_window(tmp_path):
+    history = {"XOM": [edgar.CikWindow(34088, None, date(2026, 6, 30)),
+                       edgar.CikWindow(2115436, date(2026, 7, 1), None)]}
+    filings = ingest.select_filings(two_cik_client(tmp_path), "XOM", ["10-K", "10-Q", "8-K"],
+                                    date(2021, 1, 1), True, None, history)
+    assert [(f.accession, f.cik, f.company) for f in filings] == [
+        ("0000034088-26-000010", 34088, "EXXON MOBIL CORP"),
+        ("0002115436-26-000006", 2115436, "ExxonMobil Holdings Corp"),
+        ("0000034088-26-000093", 2115436, "ExxonMobil Holdings Corp"),  # kept once, under the successor
+    ]
+
+
+def test_bad_cik_history_file_stops_with_a_message(tmp_path):
+    bad = tmp_path / "h.csv"
+    bad.write_text("ticker,cik,valid_from,valid_to\nXOM,34088,,\nXOM,2115436,2026-07-01,\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="CIK history"):
+        ingest.main(["--tickers", "XOM", "--cik-history", str(bad)])
+
+
 def test_max_per_ticker_accepts_a_positive_number():
     assert ingest.parse_args(["--tickers", "AAPL", "--max-per-ticker", "2"]).max_per_ticker == 2
     assert ingest.parse_args(["--tickers", "AAPL"]).max_per_ticker is None

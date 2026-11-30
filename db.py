@@ -20,6 +20,7 @@ import psycopg
 from dotenv import load_dotenv
 
 import classify
+from edgar import CikWindow, read_cik_history
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 DEFAULT_JSONL = Path(__file__).with_name("data") / "filings.jsonl"
@@ -44,10 +45,19 @@ def create_schema(conn: psycopg.Connection) -> None:
 # ---- JSONL record -> table rows (pure functions, unit tested) --------------
 
 
-def record_to_rows(record: dict) -> dict:
+def ticker_dates(cik_history: dict[str, list[CikWindow]], ticker: str, cik: int) -> tuple[date | None, date | None]:
+    """(valid_from, valid_to) of this ticker's CIK from cik_history.csv; (None, None) if not listed."""
+    for window in cik_history.get(ticker.upper(), []):
+        if window.cik == cik:
+            return window.valid_from, window.valid_to
+    return None, None
+
+
+def record_to_rows(record: dict, cik_history: dict[str, list[CikWindow]] | None = None) -> dict:
     """Turn one filings.jsonl record into the rows for each table.
 
-    Returns {"company": (cik, name), "ticker": (cik, ticker), "filing": {...}, "sections": [{...}, ...]}.
+    Returns {"company": (cik, name), "ticker": (cik, ticker, valid_from, valid_to),
+    "filing": {...}, "sections": [{...}, ...]}.
     """
     filing = record["filing"]
     # (accession, key) is unique in the database, so two sections with one key would silently
@@ -91,7 +101,7 @@ def record_to_rows(record: dict) -> dict:
     ]
     return {
         "company": (filing["cik"], filing["company"]),
-        "ticker": (filing["cik"], filing["ticker"]),
+        "ticker": (filing["cik"], filing["ticker"], *ticker_dates(cik_history or {}, filing["ticker"], filing["cik"])),
         "filing": filing_row,
         "sections": section_rows,
     }
@@ -109,10 +119,18 @@ UPSERT_COMPANY = """
     WHERE companies.name IS DISTINCT FROM EXCLUDED.name
 """
 
-# valid_from is NULL (unknown) for now; NULLS NOT DISTINCT makes a repeat insert a conflict.
+# valid_from/valid_to come from cik_history.csv; NULL (unknown) for tickers not listed there.
+# NULLS NOT DISTINCT makes a repeat insert a conflict.
 INSERT_TICKER = """
-    INSERT INTO tickers (cik, ticker) VALUES (%s, %s)
+    INSERT INTO tickers (cik, ticker, valid_from, valid_to) VALUES (%s, %s, %s, %s)
     ON CONFLICT DO NOTHING
+"""
+
+# A row loaded before its dates were known (both NULL) gets them filled in, instead of
+# leaving a second, undated row next to the dated one. Only run when the record has dates.
+FILL_TICKER_DATES = """
+    UPDATE tickers SET valid_from = %(valid_from)s, valid_to = %(valid_to)s
+    WHERE cik = %(cik)s AND ticker = %(ticker)s AND valid_from IS NULL AND valid_to IS NULL
 """
 
 FILING_COLUMNS = [
@@ -182,6 +200,10 @@ def load_rows(conn: psycopg.Connection, rows: dict) -> dict:
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(UPSERT_COMPANY, rows["company"])
+            cik, ticker, valid_from, valid_to = rows["ticker"]
+            if valid_from is not None or valid_to is not None:
+                cur.execute(FILL_TICKER_DATES, {"cik": cik, "ticker": ticker,
+                                                "valid_from": valid_from, "valid_to": valid_to})
             cur.execute(INSERT_TICKER, rows["ticker"])
             cur.execute(UPSERT_FILING, rows["filing"])
             filing_changed = cur.rowcount
@@ -199,12 +221,13 @@ def load_rows(conn: psycopg.Connection, rows: dict) -> dict:
 def load_jsonl(conn: psycopg.Connection, path: Path = DEFAULT_JSONL, progress: bool = False) -> dict:
     """Load every record of a filings.jsonl file. Safe to run again: unchanged rows are not rewritten."""
     totals = {"records": 0, "filings_changed": 0, "sections_changed": 0, "sections_deleted": 0}
+    cik_history = read_cik_history()
     with path.open(encoding="utf-8") as f:
         for line_number, line in enumerate(f, start=1):
             if not line.strip():
                 continue
             try:
-                changed = load_rows(conn, record_to_rows(json.loads(line)))
+                changed = load_rows(conn, record_to_rows(json.loads(line), cik_history))
             except Exception as error:
                 # add_note keeps the original exception type and shows the note in the traceback.
                 error.add_note(f"while loading {path}, line {line_number}")

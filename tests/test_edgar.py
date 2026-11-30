@@ -143,6 +143,46 @@ def test_date_filtering_and_sorting(tmp_path):
     ]
 
 
+def test_list_filings_for_cik_uses_the_given_cik_and_ticker_label(tmp_path):
+    client, paths = make_edgar(tmp_path)
+    result = client.list_filings_for_cik(320193, "OLD", ["10-K"], since=date(2021, 1, 1), until=date(2021, 12, 31))
+    assert [(f.cik, f.ticker, f.filed_date) for f in result] == [(320193, "OLD", date(2021, 10, 29))]
+    assert "/files/company_tickers.json" not in paths  # no ticker lookup needed
+
+
+# ---- read_cik_history -----------------------------------------------------
+
+HISTORY_HEADER = "ticker,cik,valid_from,valid_to,note\n"
+
+
+def test_cik_history_parses_windows_oldest_first(tmp_path):
+    path = tmp_path / "h.csv"
+    path.write_text(HISTORY_HEADER + "xom,2115436,2026-07-01,,new\nXOM,34088,,2026-06-30,\"old, NJ\"\n", encoding="utf-8")
+    assert edgar.read_cik_history(path) == {
+        "XOM": [
+            edgar.CikWindow(34088, None, date(2026, 6, 30)),
+            edgar.CikWindow(2115436, date(2026, 7, 1), None),
+        ]
+    }
+
+
+def test_missing_cik_history_file_means_no_history(tmp_path):
+    assert edgar.read_cik_history(tmp_path / "nope.csv") == {}
+
+
+@pytest.mark.parametrize("old_to", ["", "2026-07-01"])  # open-ended, or ending on the new start day
+def test_overlapping_cik_windows_are_rejected(tmp_path, old_to):
+    path = tmp_path / "h.csv"
+    path.write_text(HISTORY_HEADER + f"XOM,34088,,{old_to},\nXOM,2115436,2026-07-01,,\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="overlapping"):
+        edgar.read_cik_history(path)
+
+
+def test_the_repo_cik_history_file_is_valid():
+    history = edgar.read_cik_history()  # the real cik_history.csv
+    assert [w.cik for w in history["XOM"]] == [34088, 2115436]
+
+
 def test_old_page_skipped_when_it_ends_before_since(tmp_path):
     client, paths = make_edgar(tmp_path)
     client.list_filings("AAPL", ["10-K"], since=date(2021, 1, 1))

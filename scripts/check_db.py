@@ -186,7 +186,14 @@ def main() -> int:
         bad_hashes = conn.execute(
             "SELECT count(*) FROM sections WHERE text_sha256 <> sha256(convert_to(text, 'UTF8'))"
         ).fetchone()[0]
-        all_ok &= report([("raw != accepted_at", 0, bad_times), ("wrong text_sha256", 0, bad_hashes)])
+        # "Which CIK is this ticker now?" (valid_to IS NULL) must have one answer. A predecessor
+        # CIK from cik_history.csv has a valid_to, so it doesn't count here.
+        ambiguous_tickers = conn.execute(
+            "SELECT count(*) FROM (SELECT ticker FROM tickers WHERE valid_to IS NULL"
+            " GROUP BY ticker HAVING count(*) > 1) t"
+        ).fetchone()[0]
+        all_ok &= report([("raw != accepted_at", 0, bad_times), ("wrong text_sha256", 0, bad_hashes),
+                          ("tickers, 2+ current CIKs", 0, ambiguous_tickers)])
 
         no_rls = [t for (t,) in conn.execute(
             "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'"

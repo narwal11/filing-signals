@@ -9,6 +9,7 @@ from datetime import date, datetime, timezone
 import pytest
 
 import db
+from edgar import CikWindow
 
 
 def make_record(form="10-K", sections=None, items=(), item_keys_found=(), raw="2021-01-27T21:30:35.000Z"):
@@ -32,13 +33,25 @@ def test_filing_row_converts_types():
     rows = db.record_to_rows(make_record(sections=[section("1A", "x" * 9000), section("7", "y" * 9000)]))
     filing = rows["filing"]
     assert rows["company"] == (320193, "Apple Inc.")
-    assert rows["ticker"] == (320193, "AAPL")
+    assert rows["ticker"] == (320193, "AAPL", None, None)  # not in any CIK history: dates unknown
     assert filing["filed_date"] == date(2021, 1, 27)
     assert filing["report_date"] == date(2020, 12, 26)
     assert filing["accepted_at"] == datetime(2021, 1, 27, 21, 30, 35, tzinfo=timezone.utc)
     assert filing["accepted_at_raw"] == "2021-01-27T21:30:35.000Z"
     assert filing["layout"] == "standard"
     assert filing["sec_metadata_mismatch"] is False
+
+
+def test_ticker_row_gets_its_cik_window_dates_from_the_history():
+    history = {"AAPL": [CikWindow(111, None, date(2020, 12, 31)), CikWindow(320193, date(2021, 1, 1), None)]}
+    rows = db.record_to_rows(make_record(), history)
+    assert rows["ticker"] == (320193, "AAPL", date(2021, 1, 1), None)  # the window of this record's CIK
+
+
+def test_ticker_sql_fills_dates_only_on_undated_rows():
+    # The UPDATE must never overwrite dates that are already set.
+    assert "valid_from IS NULL AND valid_to IS NULL" in db.FILL_TICKER_DATES
+    assert db.INSERT_TICKER.count("%s") == 4
 
 
 def test_rows_have_exactly_the_columns_the_upserts_use():

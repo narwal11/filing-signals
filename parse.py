@@ -553,12 +553,14 @@ MAX_CROSS_REFERENCE_CHARS = 2_000
 #   "appears on pages 46-160", "on page 133"        -> a page number
 #   "is presented in the Financial Table of Contents" (CVX), "appears in", "refer to",
 #   "is included/set forth/contained in"             -> a pointer verb
+#   "Reference is made to the section entitled ... in the Financial Section" (XOM) -> legal pointer phrase
 # Bare "see" is left out on purpose: it is too common in ordinary short sections.
 PAGE_REFERENCE_RE = re.compile(
     r"\bpages?\s+\d+"
     r"|\bpresented\s+(?:in|on)\b"
     r"|\bappears?\s+(?:in|on)\b"
     r"|\brefer\s+to\b"
+    r"|\breference\s+is\s+made\s+to\b"
     r"|\bis\s+(?:included|set\s+forth|contained)\s+in\b",
     re.IGNORECASE,
 )

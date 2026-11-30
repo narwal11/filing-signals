@@ -6,22 +6,25 @@ backtests the signals with an event study.
 
 **Status: Phase 1 complete** (download, section extraction, Postgres storage). Phases 2-5 have not started.
 
-## Results (round 3)
+## Results (round 5)
 
-Dataset: 25 large-cap tickers, filings since 2021-01-01: 143 10-Ks, 430 10-Qs, 587 earnings 8-Ks.
+Dataset: 25 large-cap tickers, filings since 2021-01-01: 149 10-Ks, 446 10-Qs, 609 earnings 8-Ks.
+Round 4 added XOM's filings from before its 2026 change of CIK, so these totals are not
+comparable with earlier rounds (history in [RESULTS.md](RESULTS.md)).
 
 | Form | Usable coverage | Miss rate |
 |------|-----------------|-----------|
-| 10-K | 91.6% (131/143) | 0.0% (0/143) |
-| 10-Q | 91.6% (394/430) | 0.0% (0/430) |
-| 8-K  | 100.0% (587/587) | 0.0% (0/587) |
+| 10-K | 87.9% (131/149) | 0.0% (0/149) |
+| 10-Q | 91.9% (410/446) | 0.0% (0/446) |
+| 8-K  | 100.0% (609/609) | 0.0% (0/609) |
 
 *Usable coverage* = every expected section found. *Miss rate* = a required section is absent
-or too short. The 48 filings not counted as usable (JPM, INTC, CVX) only contain a pointer to
+or too short. The 54 filings not counted as usable (JPM, INTC, CVX, XOM) only contain a pointer to
 their MD&A; they are reported separately, not hidden in the miss rate (see
 [Known limitations](#known-limitations)).
 
-**Spot check** (a random sample of sections, start and end verified by hand):
+**Spot check** (a random sample of sections, start and end verified by hand; drawn from round 3
+data, before XOM's older filings were added):
 
 | Sample | Size | Correct | 95% Wilson interval |
 |--------|------|---------|---------------------|
@@ -143,6 +146,7 @@ which RLS does not restrict. `scripts/check_db.py` fails if any table lacks RLS.
 | `db.py` | Creates the schema and loads `filings.jsonl` into Postgres |
 | `schema.sql` | All tables, including the Phase 2-3 ones (`extractions`, `citations`, `labels`) |
 | `tickers.txt` | The 25-ticker universe |
+| `cik_history.csv` | Tickers whose company changed CIK, with the dates each CIK was the filer (XOM) |
 | `scripts/` | Reports and live checks (see above) |
 | `tests/` | Unit tests, no network |
 | `notes/` | Working notes on the SEC data formats |
@@ -188,8 +192,10 @@ which RLS does not restrict. `scripts/check_db.py` fails if any table lacks RLS.
   there ends only at the next standard title: Items 1A and 7A run too long and Item 7 stops too
   early. Checked by hand on one filing (2026-01-23); the same layout appears in all 6 INTC
   10-Ks. Sample B had no INTC 10-K, so its score does not reflect this. Fix options are in RESULTS.md.
-- **48 non-standard filings** (JPM 6 10-Ks and 18 10-Qs, INTC 18 10-Qs, CVX 6 10-Ks) contain only
+- **54 non-standard filings** (JPM 6 10-Ks and 18 10-Qs, INTC 18 10-Qs, CVX 6 10-Ks, XOM 6 10-Ks) contain only
   a pointer to the MD&A. They are stored as found; their earnings 8-Ks are fully covered.
 - **Amended filings (10-K/A, 10-Q/A, 8-K/A) are not ingested.**
 - **The 25-ticker universe is today's large caps.** Companies that were delisted or acquired
   never appear, which is survivorship bias and would flatter a backtest. Phase 3.5 fixes this.
+- **CIK changes are listed by hand** in `cik_history.csv`. The SEC ticker file only knows each
+  company's current CIK; a check of all 25 tickers found one change inside the window (XOM, 2026-07-01).
