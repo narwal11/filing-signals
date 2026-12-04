@@ -4,5 +4,5 @@ lxml==6.1.3
 python-dotenv==1.2.4
 psycopg[binary]==3.3.8
 pytest==9.1.1
-anthropic
-pydantic
+anthropic==2.17.0
+pydantic==2.14.4

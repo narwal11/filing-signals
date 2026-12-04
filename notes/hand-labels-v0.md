@@ -1,5 +1,14 @@
 # Hand labels v0 (testing labeling guide v0.1)
 
+> **Note (2026-12-04).** These 5 labels were made with guide v0.1 and used to write v0.2,
+> so they are dev data and are excluded from Phase 3 accuracy. Their quotes were copied from
+> the browser, not from the stored text, so some will not pass the citation matcher (NFLX: the
+> stored text drops lone "$" cells; UNH: the stored text has a "(1)" footnote marker, per guide
+> L9). Corrections as recorded in guide v0.2 (not re-checked against stored text): label 1
+> (KO 0001628280-26-049922) was filed 2026-07-28, not 2026-07-16; label 4 (MCD) is maintained
+> (worked example 26); label 5's prior is "Greater Than $18.25" from 0000731766-26-000121,
+> not > $17.75.
+
 ## 1. Coca Cola | 0001628280-26-049922 (2026-07-16)
 - label: raised
 - primary item (metric, period, basis): comparable currency neutral EPS excl. acquisitions and divestitures, FY2026, ex-FX/M&A, adjusted

@@ -4,11 +4,11 @@ An LLM pipeline that extracts structured earnings signals from SEC filings (10-K
 earnings 8-K), measures how accurate the extraction is against hand-labeled filings, and
 backtests the signals with an event study.
 
-**Status: Phase 1 complete** (download, section extraction, Postgres storage). Phases 2-5 have not started.
+**Status:** Phase 1 is complete (download, section extraction, Postgres storage). Phase 2 is designed but not built (see [notes/labeling-guide.md](notes/labeling-guide.md)). Phases 3-5 have not started.
 
 ## Results (round 5)
 
-Dataset: 25 large-cap tickers, filings since 2021-01-01: 149 10-Ks, 446 10-Qs, 609 earnings 8-Ks.
+Dataset: 25 large-cap tickers, filings since 2021-01-01: 149 10-Ks, 446 10-Qs, 609 earnings 8-Ks, 2,909 sections.
 Round 4 added XOM's filings from before its 2026 change of CIK, so these totals are not
 comparable with earlier rounds (history in [RESULTS.md](RESULTS.md)).
 
@@ -63,7 +63,7 @@ report and the database loader, so the two can never disagree about which filing
 | Phase | Goal | Status |
 |-------|------|--------|
 | 1 | Download 10-K, 10-Q and earnings 8-K filings; split into item sections; store them | Complete |
-| 2 | LLM extraction of structured signals from the sections, with citations | Not started |
+| 2 | LLM extraction of structured signals from the sections, with citations | Designed ([labeling guide](notes/labeling-guide.md)); not built |
 | 3 | Accuracy evaluation against hand labels | Not started |
 | 3.5 | Survivorship-free universe: delisted and acquired companies, ticker history | Not started |
 | 4 | Event-study backtest of the signals | Not started |
