@@ -680,6 +680,66 @@ def test_a_table_row_ending_in_a_number_is_not_page_noise():
     assert strip_page_noise("Revenue | 2025\nTotal | 9") == "Revenue | 2025\nTotal | 9"
 
 
+# ---- "Page N of M" markers (UNH) ----
+
+def test_whole_line_page_markers_are_removed_in_the_middle_and_at_the_end():
+    raw = "Intro.\n\nPage 1 of 5\n\nMiddle.\n\nPage 2 of 5\n\nMore.\n\nPage 3 of 5"
+    assert strip_page_noise(raw) == "Intro.\n\nMiddle.\n\nMore."
+
+
+def test_page_marker_at_the_start_of_a_long_line_is_removed_and_the_rest_kept():
+    raw = (
+        "Page 1 of 21 2026 Guidance: full year revenue outlook is up.\n"
+        "Page 2 of 21 Second page text here.\n"
+        "Page 3 of 21 Third page text here."
+    )
+    assert strip_page_noise(raw) == (
+        "2026 Guidance: full year revenue outlook is up.\n"
+        "Second page text here.\n"
+        "Third page text here."
+    )
+
+
+def test_page_marker_at_the_end_of_a_line_is_removed_and_the_rest_kept():
+    raw = (
+        "First page text. See page 18 for a reconciliation of non-GAAP measures. Page 1 of 21\n"
+        "Second page text. Page 2 of 21\n"
+        "Third page text. Page 3 of 21\n"
+        "Closing words."
+    )
+    assert strip_page_noise(raw) == (
+        "First page text. See page 18 for a reconciliation of non-GAAP measures.\n"
+        "Second page text.\n"
+        "Third page text.\n"
+        "Closing words."
+    )
+
+
+def test_see_page_reference_without_of_n_is_kept():
+    raw = "See page 18 for a reconciliation of non-GAAP measures."
+    assert strip_page_noise(raw) == raw
+
+
+def test_parenthesized_page_marker_in_a_title_is_kept():
+    raw = (
+        "4Q20 INVESTOR RELATIONS DATA SUMMARY (PAGE 1 of 4)\nBody one.\n"
+        "4Q20 INVESTOR RELATIONS DATA SUMMARY (PAGE 2 of 4)\nBody two.\n"
+        "4Q20 INVESTOR RELATIONS DATA SUMMARY (PAGE 3 of 4)\nBody three.\n"
+        "4Q20 INVESTOR RELATIONS DATA SUMMARY (PAGE 4 of 4)\nBody four."
+    )
+    assert strip_page_noise(raw) == raw
+
+
+def test_a_single_page_n_of_m_mention_is_kept():
+    raw = "Intro.\nResults are on Page 3 of 10\nMore text."
+    assert strip_page_noise(raw) == raw
+
+
+def test_upper_case_page_markers_are_removed():
+    raw = "PAGE 1 OF 17\n\nText a.\n\nPAGE 2 OF 17\n\nText b.\n\nPAGE 3 OF 17\n\nText c."
+    assert strip_page_noise(raw) == "Text a.\n\nText b.\n\nText c."
+
+
 def test_heading_line_with_units_is_kept_as_the_first_line():
     # Regression (COST 10-K): the heading holds the units of every number in the section.
     heading = (
@@ -691,6 +751,9 @@ def test_heading_line_with_units_is_kept_as_the_first_line():
     assert section.heading == heading
     assert section.body == "Net sales were $268,776."
 
+def test_page_markers_at_both_ends_of_one_line_are_removed():
+    raw = "Page 1 of 3 Text a. Page 1 of 3\nPage 2 of 3 Text b.\nPage 3 of 3 Text c."
+    assert strip_page_noise(raw) == "Text a.\nText b.\nText c."
 
 def test_title_line_that_opens_the_table_of_contents_is_not_the_mdna_heading():
     # Regression (INTC 10-K 2026-01-23): Item 7 started in the main table of contents

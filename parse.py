@@ -251,6 +251,18 @@ RUNNING_HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "Page N of M" markers (UNH), at the START or END of a line (a marker alone on its line is both):
+#   "Page 3 of 17"                      the whole line
+#   "Page 6 of 21 2026 Guidance ..."    start: the marker is followed by whitespace and page text
+#   "... measures. Page 12 of 21"       end: the marker is preceded by whitespace
+#   group 1 = page number N, group 2 = total M
+# A marker in parentheses, "(PAGE 1 of 4)", matches neither regex: it is part of a title.
+PAGE_MARKER_START_RE = re.compile(r"[ \t]*page[ \t]+(\d+)[ \t]+of[ \t]+(\d+)(?:[ \t]+|$)", re.IGNORECASE)
+PAGE_MARKER_END_RE = re.compile(r"[ \t]+page[ \t]+(\d+)[ \t]+of[ \t]+(\d+)[ \t]*$", re.IGNORECASE)
+# Real markers run page after page ("Page 1 of 21", "Page 2 of 21", ...); a lone "Page 3 of 10"
+# in a sentence is prose. A total M only counts if it is seen with this many different page numbers.
+MIN_MARKER_PAGES = 3
+
 # Finds 10-Q part lines such as "PART I — FINANCIAL INFORMATION" or "Part II".
 #   part[ \t]+   the word "Part" and at least one space
 #   (I{1,2})     group 2 = the part: "I" or "II"
@@ -357,12 +369,58 @@ def _strip_footers(body: str, footers: set[str]) -> str:
     return re.sub(r"\n{3,}", "\n\n", kept).strip()
 
 
+def _page_markers(line: str) -> tuple[str, list[tuple[int, int]]]:
+    """Split "Page N of M" markers off the start and end of a line.
+
+    Returns (the line without them, [(N, M), ...]). A marker in the middle of a line or inside
+    parentheses is left alone.
+    """
+    found = []
+    match = PAGE_MARKER_START_RE.match(line)
+    if match:
+        found.append((int(match.group(1)), int(match.group(2))))
+        line = line[match.end():]
+    match = PAGE_MARKER_END_RE.search(line)
+    if match:
+        found.append((int(match.group(1)), int(match.group(2))))
+        line = line[: match.start()]
+    return line, found
+
+
+def _strip_page_markers(text: str) -> str:
+    """Remove "Page N of M" furniture, but only for totals M seen with MIN_MARKER_PAGES+ page numbers."""
+    lines = text.split("\n")
+    pages_by_total = {}  # M -> the different page numbers N seen with that M
+    for line in lines:
+        for page, total in _page_markers(line)[1]:
+            pages_by_total.setdefault(total, set()).add(page)
+    furniture = {total for total, pages in pages_by_total.items() if len(pages) >= MIN_MARKER_PAGES}
+    if not furniture:
+        return text
+
+    kept = []
+    for line in lines:
+        rest, found = _page_markers(line)
+        if found and all(total in furniture for _, total in found):
+            if rest.strip():  # a marker glued to page text: keep the text
+                kept.append(rest)
+            continue  # a marker on its own line: drop the line
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def strip_page_noise(text: str) -> str:
     """Remove page furniture: "Table of Contents" back-links (with the page number just before
-    them), and page numbers / running headers left at the very end of a section.
+    them), "Page N of M" markers, and page numbers / running headers left at the very end of a section.
+
+    "Page N of M" markers (UNH) are removed when the whole line is a marker, or one sits at the start
+    or end of a line (the rest of the line is kept). A marker only counts if its total M appears with
+    at least MIN_MARKER_PAGES different page numbers; a lone "see Page 3 of 10" is prose. Markers in
+    parentheses, like XOM's "(PAGE 1 of 4)", are part of a title and are kept.
 
     Bare page numbers in the MIDDLE of a text are kept on purpose: they look like footnote markers.
     """
+    text = _strip_page_markers(text)
     kept = []
     for line in text.split("\n"):
         if TOC_LINK_RE.fullmatch(line):
