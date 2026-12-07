@@ -71,8 +71,10 @@ Parenthesized markers are kept.
 - Re-parsed into a new file and filtered to the 1,204 round-5 accessions; 0 missing. The re-parse
   also found 7 filings released after round 5 (1 10-K, 2 10-Qs, 4 earnings 8-Ks); they are left
   out of this round and will be added in a separate data round.
-- `scripts/compare_runs.py`, round 5 vs round 6: <COMPARE_RUNS_RESULT>
-- Sections with markers removed: <SECTIONS_TOUCHED>, all UNH
+- `scripts/compare_runs.py`, round 5 vs round 6: 1,204 filings in both, 0 only in one; 10-K 149
+  identical, 10-Q 446 identical, 8-K 23 cleanup only (under 5%) and 586 identical; 0 filings with
+  sections added or removed; 0 sections changed by more than 5%.
+- Sections with markers removed: 23 sections in 23 filings, all UNH; 0 section keys added or removed.
 - `scripts/miss_report.py`: 10-K 0.0% (0/149), 10-Q 0.0% (0/446), 8-K 0.0% (0/609); usable
   coverage unchanged (131/149, 410/446, 609/609); non-standard 54; 1 SEC metadata mismatch.
 - Database reloaded: all checks pass; 2,909 sections; `--reload` changed nothing.
