@@ -6,11 +6,12 @@ backtests the signals with an event study.
 
 **Status:** Phase 1 is complete (download, section extraction, Postgres storage). Phase 2 is designed but not built (see [notes/labeling-guide.md](notes/labeling-guide.md)). Phases 3-5 have not started.
 
-## Results (round 5)
+## Results (round 6)
 
 Dataset: 25 large-cap tickers, filings since 2021-01-01: 149 10-Ks, 446 10-Qs, 609 earnings 8-Ks, 2,909 sections.
 Round 4 added XOM's filings from before its 2026 change of CIK, so these totals are not
 comparable with earlier rounds (history in [RESULTS.md](RESULTS.md)).
+Round 6 only removed UNH page markers; coverage is unchanged.
 
 | Form | Usable coverage | Miss rate |
 |------|-----------------|-----------|

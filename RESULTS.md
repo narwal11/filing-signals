@@ -25,6 +25,7 @@ predecessor CIK 34088: 149 10-Ks, 446 10-Qs, 609 earnings 8-Ks (see the note on 
 | 3     | Boundary fixes from spot check A: 8-K items end at SIGNATURES / exhibit index, combined 8-K headings, title fallback skips the table of contents; page-noise and SEC exhibit-header removal; heading line kept in section text | 0.0% (0/143) | 0.0% (0/430) | 0.0% (0/587) |
 | 4     | Data, no parser change: XOM filings before 2026-07-01 ingested from predecessor CIK 34088 (`cik_history.csv`) | 4.0% (6/149) | 0.0% (0/446) | 0.0% (0/609) |
 | 5     | Classifier: "Reference is made to" counts as a pointer phrase, so XOM's 10-K Item 7 is non-standard instead of too short | 0.0% (0/149) | 0.0% (0/446) | 0.0% (0/609) |
+| 6     | Parser: remove 'Page N of M' page markers (UNH) | 0.0% (0/149) | 0.0% (0/446) | 0.0% (0/609) |
 
 Note on round 3 totals: the counts rose from 142/422/583 to 143/430/587 (and non-standard from
 47 to 48) because 13 filings came out after round 2 (AAPL 10-K and 8-K; 10-Qs from AMD, MCD, PFE,
@@ -55,6 +56,27 @@ the successor. All 22 new 8-Ks and 16 new 10-Qs are ok.
 - Usable coverage, rounds 4 and 5: 10-K 87.9% (131/149), 10-Q 91.9% (410/446), 8-K 100.0%
   (609/609). The 10-K figure is lower than round 3's 91.6% because XOM's 10-Ks really have no
   MD&A in Item 7, not because anything got worse.
+
+Note on round 6 (parser change only; the dataset is unchanged: the same 1,204 filings as round 5).
+Miss rates and usable coverage are comparable with round 5, but character counts of UNH sections
+are not. `parse.strip_page_noise` now removes UNH "Page N of M" page markers when one is a whole
+line, or sits at the start or end of a line (the rest of the line is kept). A marker only counts
+if its total M appears with 3+ different page numbers in the section (`MIN_MARKER_PAGES`).
+Parenthesized markers are kept.
+- Before: 268 lines contained "Page N of M": 142 whole-line UNH markers, 54 UNH markers at the
+  start or end of a line, and 72 XOM EX-99.2 table titles like
+  "4Q20 INVESTOR RELATIONS DATA SUMMARY (PAGE 1 of 4)" (22 sections, 2021-2023).
+- After: 0 whole-line markers. 72 lines still contain the phrase, all the XOM titles, which are
+  kept on purpose (they name a table and are not page furniture).
+- Re-parsed into a new file and filtered to the 1,204 round-5 accessions; 0 missing. The re-parse
+  also found 7 filings released after round 5 (1 10-K, 2 10-Qs, 4 earnings 8-Ks); they are left
+  out of this round and will be added in a separate data round.
+- `scripts/compare_runs.py`, round 5 vs round 6: <COMPARE_RUNS_RESULT>
+- Sections with markers removed: <SECTIONS_TOUCHED>, all UNH
+- `scripts/miss_report.py`: 10-K 0.0% (0/149), 10-Q 0.0% (0/446), 8-K 0.0% (0/609); usable
+  coverage unchanged (131/149, 410/446, 609/609); non-standard 54; 1 SEC metadata mismatch.
+- Database reloaded: all checks pass; 2,909 sections; `--reload` changed nothing.
+- pytest: 158 passed.
 
 Note: of the 22 original misses, 10 were fixed by parser changes alone (INTC 6, COST 4).
 6 MCD filings had 1A and 7 fixed by the parser, with 7A reclassified as optional (MCD folds
@@ -138,6 +160,9 @@ no INTC 10-K, so the documented INTC limitation is not reflected in its score.
   round 3.
 - **SEC packaging line on exhibits:** every exhibit started with "EX-99.1 2 file.htm EX-99.1".
   Fixed in round 3 (one MSFT EX-99.3 held nothing else and is now dropped as empty).
+- **"Page N of M" markers (UNH):** whole-line markers, plus markers glued to page text because
+  some UNH EX-99.1 releases store each page as one long line. Fixed in round 6. XOM's
+  parenthesized "(PAGE n of 4)" table titles are kept.
 
 ### Known limitation: INTC 10-K section ends
 INTC's 10-K is in annual-report order, and the parser only ends a title-fallback section at the
@@ -173,9 +198,7 @@ was checked by hand. Not fixed in round 3: no general fix was clean enough. Opti
   is Phase 3.5 (survivorship-free universe).
 
 ## Future work
-- **Remove "Page N of M" markers in the page-noise filter.** UNH's releases carry markers like
-  "Page 1 of 17" that `strip_page_noise` keeps (196 markers in 23 sections, all UNH; found while
-  hand-labeling, 2026-11-26). Not changed yet; a fix needs a miss-report rerun and a new round.
+- **Ingest the 7 filings released after round 5 (data round).**
 - **Resolve page pointers.** The non-standard-layout filings (47 in round 2, 48 in round 3, 54 in
   round 5: JPM 6 10-Ks and 18 10-Qs, INTC 18 10-Qs, CVX 6 10-Ks, and from round 5 XOM 6 10-Ks) only contain a pointer to where the MD&A is ("appears on pages
   46-160", "presented in the Financial Table of Contents"). They stay classified as

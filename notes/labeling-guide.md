@@ -489,6 +489,7 @@ Options:
 - **Phase 1 footer filter: remove "Page N of M" markers.** UNH's releases carry "Page 1 of 17"
   style markers that `strip_page_noise` keeps: 196 markers in 23 sections, all UNH. parse.py is
   not changed in this step. When it is fixed, rerun the miss report and add a RESULTS.md round.
+  - **Done in RESULTS round 6** (196 markers: 142 whole-line, 54 at a line start or end).
 - Build the viewer script (option B above) before Phase 3 starts.
 
 ## Known limitations
