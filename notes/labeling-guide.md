@@ -1,7 +1,8 @@
-# Labeling guide v0.2: guidance_direction
+# Labeling guide v0.3: guidance_direction
 
-Status: v0.2, 2026-11-26. Tested on 5 hand labels (`notes/hand-labels-v0.md`; results under
-"Hand-label check of v0.1" below). Changes since v0.1 are listed at the end.
+Status: v0.3, 2026-12-07. v0.2 was tested on 5 hand labels (`notes/hand-labels-v0.md`; results
+under "Hand-label check of v0.1" below). v0.3 records decisions made before any LLM extraction
+or returns data. Changes by version are listed at the end.
 
 ## Labeler checklist (one page)
 Read the text from the database (`sections.text`) or `data/filings.jsonl`, **not the browser**.
@@ -19,14 +20,17 @@ Copy quotes from the stored text, where table cells are separated by " | " (T1).
    - Periods use the company's own fiscal labels: WMT's "FY27" is `fiscal_year` 2027 (L8).
    - If nothing qualifies → `not_provided`. Stop.
 2. **Pick the primary group** (C3): EPS > revenue > other; within that, the current fiscal year
-   > next fiscal year > next quarter.
+   > next fiscal year > next quarter. "Other" items are ranked by `metric_name` first:
+   operating_margin > gross_margin > operating_expenses > sga > tax_rate > capex > unit_growth
+   > other (v0.3, D2).
 3. **Pick the variant and its prior** (C3, C4):
    - Variant order: adjusted first, then ex-FX/organic.
    - Prior = the same item in the **most recent earlier release** for this ticker in our data.
      The prior stated in the release is only a fallback (C4, rule 8).
-   - ✅ **Check the previous release's date:** it should be about one quarter (60-110 days)
-     before this one, and it must be a different accession. (Labeling the wrong filing was a
-     real mistake in the hand-label test.)
+   - ✅ **Check the previous release's date:** it should be about one quarter before this one;
+     **warn if the gap is outside 45-125 days** (v0.3), and it must be a different accession.
+     (Labeling the wrong filing was a real mistake in the hand-label test.)
+   - Compare `prior_as_of` with the earlier release's date in **America/New_York** (C4).
    - Priors can hide in summary bullets, not only in outlook sections or tables. NFLX
      0001065280-26-000137: "We continue to project 2026 revenue of $50.7-$51.7B" is in the
      first bullet.
@@ -45,6 +49,12 @@ Copy quotes from the stored text, where table cells are separated by " | " (T1).
 - **Text read:** Item 2.02 plus every EX-99.* section of that 8-K. Items 7.01 and 8.01 are
   ignored for this field. Nothing outside the filing is used (calls, websites, unfiled slides).
 - **Question answered:** "What did this release do to the company's own forward guidance?"
+- **Dataset (v0.3, 2026-12-07):** frozen at RESULTS round 6 (1,204 filings). Filings released
+  after round 6 (7 so far) are an out-of-sample holdout: they are run once, with the frozen
+  pipeline, at the end.
+- **Population (v0.3, 2026-12-07):** the 609 earnings 8-Ks minus the 1 SEC metadata mismatch
+  (PFE 2023-12-14) = **608 releases**. Preliminary-results releases stay in (`not_provided`,
+  worked example 23).
 
 ## Output fields
 Each release gets two fields.
@@ -79,6 +89,24 @@ same order as C3 (rule C8). It is `null` if no item has one.
   data snooping. The results would then not hold out of sample.
 - The v0.2 change to the prior source (C4) was made on 2026-11-26, from 5 hand labels and
   before any returns were computed, so it does not break this plan.
+- The v0.3 changes (C3 "other" ordering, dev split, dataset freeze, keyword baseline) were fixed
+  on 2026-12-07, before any LLM output or returns.
+- **Keyword baseline (pre-declared secondary comparison, 2026-12-07).** A rule-based classifier
+  using headline and body verbs (raises / increases, reaffirms / maintains / unchanged, lowers /
+  reduces, updates) predicts `guidance_direction` and is scored on the same Phase 3 labels as the
+  pipeline. Its exact word lists are fixed before the Phase 3 labels are seen.
+
+### Phase 4 draft (2026-12-07)
+The event window, the benchmark and the statistical test will be fixed in writing before any
+price data is downloaded.
+
+## Dev set and test set (2026-12-07)
+- **Dev set** = the 27 worked-example releases + every "prior from" release they cite + the 5
+  hand-label releases + 20 more releases drawn at random (seed fixed in Part 7) from the rest.
+- Prompt and rule tuning may only look at dev releases.
+- The **Phase 3 test sample** is drawn after the prompt and rules are frozen, and it excludes
+  every dev release.
+- The dev list will be written to `notes/dev-set.md` in Part 7.
 
 ## Two-stage design
 1. **LLM (stage 1)** reads one release and extracts *guidance items* plus two release-level
@@ -104,6 +132,7 @@ of two places: wrong items (stage 1) or a wrong rule (stage 2).
 |-------|--------|-------|
 | `metric` | str | Name as written in the release, e.g. "adjusted diluted EPS". |
 | `metric_class` | `eps` \| `revenue` \| `other` | Revenue = the company's own revenue, net sales, organic revenue or comparable sales. Everything else is `other`: margins, opex, capex, tax rate, unit growth, NCO ratio, operating leverage, and also contributions to *Systemwide* sales (MCD), which include franchisees' sales. |
+| `metric_name` (v0.3) | `operating_margin` \| `gross_margin` \| `operating_expenses` \| `sga` \| `tax_rate` \| `capex` \| `unit_growth` \| `other` \| null | Only for `metric_class` = `other`; null otherwise. C3 groups and orders "other" items by this field, in this list's order. |
 | `adjusted` | bool | True for non-GAAP adjusted / core / comparable EPS. False for GAAP or reported. Always false for revenue. |
 | `basis` | `ex_fx_or_mna` \| `reported` | `ex_fx_or_mna` = constant currency, operational, organic, comparable or FX-neutral. |
 | `scope` | `company` \| `segment` | Segment- or product-level guidance is `segment`. |
@@ -115,7 +144,8 @@ of two places: wrong items (stage 1) or a wrong rule (stage 2).
 | `prior_low`, `prior_high`, `prior_band` | number / band \| null | Only filled when the release itself states the prior. |
 | `prior_source` | `in_release` \| `none` | |
 | `prior_as_of` (new) | date \| null | The date the release gives for its prior, e.g. "As of January 27, 2026" → 2026-01-27; "Original from 2.19.2026" → 2026-02-19. |
-| `quote` | str | An exact substring of the stored section text, table separators included (T1). It becomes the citation. |
+| `quote` | str | An exact substring of the stored section text, table separators included (T1). It becomes the citation. The quote must be unique within its section (v0.3); if it is not, stage 1 extends it. |
+| `section_key` (v0.3) | str | The `sections.key` of the section the quote comes from, e.g. "2.02" or "EX-99.1". |
 
 ### Band mapping (growth bands → % growth range)
 Code maps every band to a `pct_growth` range, so bands and numbers can be compared. Declines
@@ -135,8 +165,11 @@ mirror growth with negative values.
 
 - A combined band spans both ends. "Low-to-mid-single-digit" = 1 to 6, value 3.5.
 - "At least mid-single-digit" = low 4, high null.
-- A level band that is not about growth (e.g. "mid-to-high 40% range" margin) is not in this
-  table. It is extracted with `unit` = `other`, and its text is kept.
+- **Level bands (v0.3, D13).** A band for a percentage level, not growth (e.g. a "mid-to-high
+  40% range" margin), maps to a numeric range in the same unit, so it compares numerically under
+  C6. For a decade X0: "low X0s" = X0 to X3, "mid X0s" = X4 to X6, "high X0s" = X7 to X9.
+  Combined bands span both ends: "mid-to-high 40%" = 44 to 49, value 46.5. Such items are stored
+  with `unit` = `pct` and `low` / `high` set.
 
 ## Rules for the LLM (stage 1)
 
@@ -232,7 +265,8 @@ T3. **"Unchanged" cells copy the prior column.** WMT 0000104169-26-000095: heade
 
 ### Citation matching for table quotes (for Phase 2's citation checker)
 A citation's offsets are always relative to one section's stored text (see
-`notes/data-notes.md`). The checker:
+`notes/data-notes.md`). The checker searches only the section named by the item's `section_key`
+(v0.3). It:
 1. Tries an **exact** substring match of the quote in the section text.
 2. If that fails, tries a **normalized** match. Both strings are normalized the same way: Unicode
    NFKC, curly quotes → straight quotes, every "|" and tab → a space, then each run of
@@ -240,6 +274,11 @@ A citation's offsets are always relative to one section's stored text (see
    back to the original text with an index map built during normalization.
 3. Stores `match_type` = `exact` or `normalized` with the citation. Nothing looser (no edit
    distance): a quote that fails both steps counts as a **citation failure** in Phase 3.
+4. Stores `match_type` = `ambiguous` if the quote still matches more than once in the section
+   (v0.3). Stage 1 should already have extended a non-unique quote (see `quote` above).
+   An `ambiguous` citation counts as a **citation failure** in the strict Phase 3 citation
+   rate, but it is reported separately from "not found": Phase 3 reports four counts, exact /
+   normalized / ambiguous / not found.
 
 This makes a browser-copied row like `Adjusted EPS	$2.75 to $2.85	Unchanged` (tabs) match the
 stored `Adjusted EPS | $2.75 to $2.85 | Unchanged`.
@@ -254,27 +293,32 @@ C1  if a withdrawal with scope = company exists for period P
        and the release has no company item for P          -> withdrawn
 C2  candidates = items with scope = company
     if candidates is empty: candidates = segment items, each treated as metric_class = other
+                            and metric_name = other (v0.3)
     if candidates is empty                                 -> not_provided
 
-C3  GROUP candidates by (metric_class, period), plus the lowercased metric text when
-    metric_class = other. Order the groups by:
+C3  GROUP candidates by (metric_class, period), plus metric_name when metric_class = other
+    (v0.3; was the lowercased metric text). Order the groups by:
       1. metric_class rank: eps = 0, revenue = 1, other = 2
-      2. period rank: fiscal_year groups, lowest fiscal_year first;
+      2. for other groups only, metric_name rank (v0.3): operating_margin, gross_margin,
+         operating_expenses, sga, tax_rate, capex, unit_growth, other (last)
+      3. period rank: fiscal_year groups, lowest fiscal_year first;
                       then quarter groups, lowest (fiscal_year, quarter) first;
                       then other
-      3. first appearance in the release
+      4. first appearance in the release
     The primary group is the first group.
     Within a group, order the VARIANTS: adjusted = true first, then basis = ex_fx_or_mna first,
     then order of appearance.
 
 C4  prior(variant):
       if the release lists a company withdrawal for this period (L6): none   ("reinstated")
-      earlier  = the item with the same key (group key + adjusted + basis) in the MOST RECENT
+      earlier  = the item with the same key (group key + adjusted + basis + unit; unit added
+                 in v0.3) in the MOST RECENT
                  EARLIER release that has one (if that release has several same-key items,
                  match the n-th with the n-th, in order of appearance)
       stated   = the variant's own prior_* if prior_source = in_release
       if the release has rebased = true: stated, or none   (old releases are not like-for-like)
       elif earlier and stated and stated.prior_as_of is after earlier's release date: stated
+                 (earlier's date is taken in America/New_York, v0.3)
                  (a guidance update we don't have, e.g. at an investor day)
       elif earlier: earlier; if stated exists and its value differs, note "stale in-release prior"
       elif stated: stated
@@ -371,7 +415,7 @@ is the release C4 uses.
 | 12 | PEP 0000077476-25-000046 | maintained | maintained | Core cc EPS "approximately even" vs the same in 0000077476-25-000022. The reported-FX core EPS variant (-1.5% vs -3%) is not used, because the ex-FX variant has a prior. |
 | 13 | DIS 0001744489-26-000056 | maintained | maintained | Adj EPS growth ~12% (excluding 53rd week) and ~16% (including) vs the same in 0001744489-26-000036. Two same-key items, matched n-th to n-th. |
 | 14 | HD 0000354950-22-000025 | initiated | null | First FY2022 guidance. No earlier HD release has FY2022 items. |
-| 15 | NVDA 0001045810-26-000073 | initiated | maintained | Q3 FY2027 revenue is new. Comparable: FY2027 tax rate 16.0-18.0% vs 16.0-18.0% in 0001045810-26-000051. |
+| 15 | NVDA 0001045810-26-000073 | to re-check in Part 7 (v0.2: initiated) | to re-check in Part 7 (v0.2: maintained) | Q3 FY2027 revenue is new. Comparable under v0.2: FY2027 tax rate 16.0-18.0% vs 16.0-18.0% in 0001045810-26-000051. v0.3's `metric_name` order (D2) may put a `gross_margin` or `operating_expenses` group with a prior before `tax_rate`, so both fields are to re-check in Part 7. |
 | 16 | META 0001326801-22-000054 | initiated | lowered | Q2 2022 revenue is new. Comparable: FY2022 total expenses $87-92B vs $90-95B. |
 | 17 | NFLX 0001065280-26-000211 | initiated | maintained | Q3 2026 diluted EPS 0.82 ("Q3'26 Forecast" column, T2) is new. Comparable: FY2026 revenue $51.0-51.4B (51.2) vs $50.7-51.7B (51.2) in 0001065280-26-000137 (prior verified by hand; also hand label 3). |
 | 18 | UNH 0000731766-25-000228 | initiated, note "reinstated" | null | The release says the 2025 outlook was suspended on 2025-05-13, so the April items (0000731766-25-000123) are not used. |
@@ -382,7 +426,7 @@ is the release C4 uses.
 | 23 | AMD 0000002488-22-000163 | not_provided | null | A preliminary estimate for an ended quarter is not guidance (L2). |
 | 24 | KO 0001628280-26-049922 (2026-07-28) | raised | raised | Hand label 1. FY2026 comparable cc EPS excl. A&D (adjusted, ex-FX): "7% to 8% growth" (7.5) vs 6% to 7% (6.5), prior from 0001628280-26-027723 ("growth of 6% to 7%"), the same as the release's "Prior" column. The reported-basis comparable EPS (9-10% vs 8-9%) also rose, so `mixed` = false. |
 | 25 | WMT 0000104169-26-000095 (2026-05-21) | maintained | maintained | Hand label 2. FY2027 (L8) adjusted EPS "Unchanged" → $2.75-2.85 (T3) vs $2.75-2.85 in 0000104169-26-000032. The new Q2 FY27 guidance ranks after FY. |
-| 26 | MCD 0000063908-26-000067 (2026-08-04) | maintained | maintained | Hand label 4, which said `not_provided`; corrected here. EX-99.2's "Outlook" gives FY2026 items: "net restaurant unit expansion will contribute approximately 2.5% to 2026 Systemwide sales growth", SG&A ~2.2% of Systemwide sales, operating margin "mid-to-high 40%", and more. All are `other`. The first group (unit expansion, 2.5%) equals 2.5% in 0000063908-26-000048. The Q2 2026 vs Q2 2025 EPS table is a result (L2). |
+| 26 | MCD 0000063908-26-000067 (2026-08-04) | to re-check in Part 7 (v0.2: maintained) | to re-check in Part 7 (v0.2: maintained) | Hand label 4, which said `not_provided`; corrected here. EX-99.2's "Outlook" gives FY2026 items: "net restaurant unit expansion will contribute approximately 2.5% to 2026 Systemwide sales growth", SG&A ~2.2% of Systemwide sales, operating margin "mid-to-high 40%", and more. All are `other`. Under v0.2 the first group was unit expansion (2.5%, equal to 2.5% in 0000063908-26-000048). **v0.3 (D2) changes the primary group:** `operating_margin` now ranks first, so the primary item is the FY2026 operating margin "mid-to-high 40%", which maps to 44-49 (`unit` = `pct`, value 46.5; D13) and compares numerically under C6. Its prior in 0000063908-26-000048 has not been read yet, so both expected fields are to re-check in Part 7. The Q2 2026 vs Q2 2025 EPS table is a result (L2). |
 | 27 | UNH 0000731766-26-000191 (2026-07-16) | raised, note "stale in-release prior" | raised | Hand label 5. FY2026 adj EPS $19.50-20.00 (19.75) vs "Greater Than $18.25" (18.25, L9) from 0000731766-26-000121, **not** the release's "As of January 27, 2026" column (> $17.75; C4, rule 8). |
 
 No real release exercises `withdrawn` or "unit mismatch". These two cases need synthetic test
@@ -448,7 +492,17 @@ windows, so all 24 XOM earnings releases are in the data.
   - To estimate recall for `raised`: count the true raises found in each stratum, weight each
     count by its stratum's share of all releases, and divide the correctly predicted raises by
     that weighted total.
+  - **Weights (v0.3, 2026-12-07):** stratum s has N_s releases in the population and n_s in the
+    sample, so each sampled release in s stands for N_s / n_s releases. The same weight is
+    applied to the numerator (correctly predicted raises) and the denominator (all true raises):
+    recall = Σ_s (N_s / n_s) · correct_s / Σ_s (N_s / n_s) · true_s.
   - Do the same for `lowered`.
+- **Blind labeling (v0.3):** the labeler never sees a release's predicted class or stratum.
+- **Second labeler (v0.3, 2026-12-07):** a classmate labels the same 30 releases independently,
+  with the same guide and checklist, blind to my labels and to the predicted class. Agreement is
+  reported as Cohen's kappa plus raw agreement. Fallback if no one is available when Phase 3
+  starts: I re-label the same 30 myself at least 2 weeks later, reported as self-consistency,
+  not as inter-annotator agreement.
 - Report accuracy per class, and re-weight by the class shares to get the overall accuracy.
 - `withdrawn` has no examples and cannot be evaluated. Say so in the results instead of
   reporting a number.
@@ -491,6 +545,10 @@ Options:
   not changed in this step. When it is fixed, rerun the miss report and add a RESULTS.md round.
   - **Done in RESULTS round 6** (196 markers: 142 whole-line, 54 at a line start or end).
 - Build the viewer script (option B above) before Phase 3 starts.
+- **Schema plan (v0.3, 2026-12-07; to build later, `schema.sql` not changed now):**
+  - Part 8: a `direction_labels` table for stage 2 output.
+  - Part 9: `citations.match_type` (`exact` / `normalized` / `ambiguous`).
+  - Part 12: the `labels` primary key gains a `labeler` column.
 
 ## Known limitations
 - If a period's guidance started before our window and the first in-window release does not
@@ -502,8 +560,29 @@ Options:
 - Quarterly-only guiders always get `initiated`, so ~20% of releases carry no primary direction.
 - Numbers near a band edge are coarse. "Low-single-digit" (1-3) vs a new 3.5% counts as `raised`.
 - A range that replaces an open bound is compared by its midpoint (rule 4).
+- **Survivorship (v0.3, 2026-12-07):** the 25 tickers are today's large caps; companies that
+  were delisted or acquired during the window are not in the data. A survivorship-free universe
+  (Phase 3.5) is not built.
 
 ## Changelog
+- **v0.3 (2026-12-07)**, decisions made before any LLM extraction or returns data:
+  - D1: dev set / test set split (new section); tuning looks only at dev releases.
+  - D2: new stage 1 field `metric_name`; C3 groups and orders "other" items by it; example 26
+    (MCD) primary group changes, to re-check in Part 7.
+  - D3: C4 variant key = group key + adjusted + basis + unit.
+  - D4: Phase 3 recall weights N_s / n_s; the labeler is blind to predicted class and stratum.
+  - D5: second labeler on the same 30 releases (Cohen's kappa + raw agreement); fallback is
+    self-consistency.
+  - D6: dataset frozen at RESULTS round 6 (1,204 filings); later filings are a holdout.
+  - D7: population = 608 releases (609 minus the PFE 2023-12-14 metadata mismatch).
+  - D8: stage 1 `section_key`; quotes unique within their section; `match_type` `ambiguous`.
+  - D9: keyword baseline as a pre-declared secondary comparison.
+  - D10: survivorship listed under Known limitations.
+  - D11: checklist date check is a warning at 45-125 days; America/New_York dates; Phase 4
+    draft subsection.
+  - D12: schema plan under Follow-ups (`match_type`, `direction_labels`, `labeler` key).
+  - D13: level bands for percentage levels ("mid-to-high 40%" = 44 to 49) map to numeric ranges
+    with `unit` = `pct`, replacing `unit` = `other` text values.
 - **v0.2 (2026-11-26)**, from 5 hand labels:
   - New one-page labeler checklist at the top.
   - Tables: T1 (" | " in stored text), T2 (only forecast columns; NFLX), T3 ("Unchanged" and
