@@ -100,6 +100,13 @@ same order as C3 (rule C8). It is `null` if no item has one.
 The event window, the benchmark and the statistical test will be fixed in writing before any
 price data is downloaded.
 
+Power analysis (committed 2026-12-08): before any price data is downloaded, the
+pre-registration states the minimum detectable effect (MDE) for the primary comparison, given
+the expected number of releases per class (about 30 lowered) and a stated return volatility
+assumption. A null result is reported with that MDE, as 'effects smaller than X could not be
+detected', not as 'no effect'. The test measures the reaction in a short window around the
+release, not post-announcement drift.
+
 ## Dev set and test set (2026-12-07)
 - **Dev set** (clarified 2026-12-07, stricter than the first v0.3 wording): every accession
   mentioned in this guide or in notes/hand-labels-v0.md (all were read while designing), plus 20
@@ -600,6 +607,11 @@ Options:
   - Part 8: a `direction_labels` table for stage 2 output.
   - Part 9: `citations.match_type` (`exact` / `normalized` / `ambiguous`).
   - Part 12: the `labels` primary key gains a `labeler` column.
+- **Local open-model comparison (2026-12-08; optional, decide in Part 10, before Phase 3
+  starts):** if done, the model and its settings are fixed in the guide first; it uses the frozen
+  prompt and schema with no test-set tuning, and is scored on the same Phase 3 labels (accuracy,
+  citation pass rate, cost, latency). It is an add-on after the full Claude run and never blocks
+  the main results.
 
 ## Known limitations
 - If a period's guidance started before our window and the first in-window release does not
@@ -614,6 +626,10 @@ Options:
 - **Survivorship (v0.3, 2026-12-07):** the 25 tickers are today's large caps; companies that
   were delisted or acquired during the window are not in the data. A survivorship-free universe
   (Phase 3.5) is not built.
+- **Earnings-surprise confound (2026-12-08):** guidance is released together with quarterly
+  results, and the dataset has no consensus estimates, so the Phase 4 price reaction mixes the
+  guidance change with the earnings surprise. The event study cannot separate them; results are
+  reported as associations, not as the effect of guidance alone.
 
 ## Changelog
 - **v0.3 (2026-12-07)**, decisions made before any LLM extraction or returns data:
@@ -638,6 +654,8 @@ Options:
     names and "at least <band>" storage (band mapping); new field `text_value` (stage 1 table,
     C6); prior unit (L5); `fiscal_year` for `type` = `other` (stage 1 table); `section_key` on
     withdrawals; new "Gold files (dev set)" section.
+  - 2026-12-08: Phase 4 power-analysis commitment; earnings-surprise confound in Known
+    limitations; local-model comparison follow-up.
 - **v0.2 (2026-11-26)**, from 5 hand labels:
   - New one-page labeler checklist at the top.
   - Tables: T1 (" | " in stored text), T2 (only forecast columns; NFLX), T3 ("Unchanged" and
