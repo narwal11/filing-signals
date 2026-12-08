@@ -101,12 +101,18 @@ The event window, the benchmark and the statistical test will be fixed in writin
 price data is downloaded.
 
 ## Dev set and test set (2026-12-07)
-- **Dev set** = the 27 worked-example releases + every "prior from" release they cite + the 5
-  hand-label releases + 20 more releases drawn at random (seed fixed in Part 7) from the rest.
+- **Dev set** (clarified 2026-12-07, stricter than the first v0.3 wording): every accession
+  mentioned in this guide or in notes/hand-labels-v0.md (all were read while designing), plus 20
+  releases drawn at random (seed 20261207) from the rest of the population, plus the previous
+  release of each random pick (its prior is extracted during tuning too). The list is
+  notes/dev-set.csv, made by scripts/make_dev_set.py.
 - Prompt and rule tuning may only look at dev releases.
 - The **Phase 3 test sample** is drawn after the prompt and rules are frozen, and it excludes
   every dev release.
-- The dev list will be written to `notes/dev-set.md` in Part 7.
+- The dev list will be written to `notes/dev-set.csv` in Part 7.
+- After the freeze (2026-12-07), the guide and notes may cite only releases in
+  notes/dev-set.csv. Citing a test-pool release would contaminate it. make_dev_set.py is not
+  re-run with --force.
 
 ## Two-stage design
 1. **LLM (stage 1)** reads one release and extracts *guidance items* plus two release-level
