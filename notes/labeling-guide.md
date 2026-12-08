@@ -114,6 +114,38 @@ price data is downloaded.
   notes/dev-set.csv. Citing a test-pool release would contaminate it. make_dev_set.py is not
   re-run with --force.
 
+## Gold files (dev set)
+- One hand-written file per labeled dev release: `gold/<ACCESSION>.json`, tracked by git. Only
+  releases in notes/dev-set.csv get one.
+- Format, validated by `extraction_schema.GoldFile` (the same schema checks the LLM's stage 1
+  output):
+
+```
+{
+  "accession": str,
+  "labeler": str,
+  "guide_version": "0.3",
+  "extraction": { "items": [...], "withdrawals": [...], "rebased": bool },   # Stage 1 output, below
+  "expected": null | {                     # null until the release is labeled
+    "guidance_direction": one of the 7 labels,
+    "comparable_direction": "raised" | "lowered" | "maintained" | null,
+    "mixed": bool,
+    "note": str | null,
+    "primary_item_index": int | null,      # index into extraction.items
+    "prior_accession": str | null
+  }
+}
+```
+
+- Start a file: `python scripts/check_gold.py --new <ACCESSION>` (dev releases only; an existing
+  file is never overwritten).
+- Check every file: `python scripts/check_gold.py`. Errors: not a dev release, schema invalid
+  (strict: numbers must be JSON numbers and booleans `true` / `false`), quote not an exact
+  substring of its `section_key` section, quote found more than once (ambiguous, D8), file name
+  not matching the accession. Exit code 1 if any file has an error. A valid file with
+  `expected` = null is listed as UNLABELED, not OK; the summary counts labeled and unlabeled
+  files.
+
 ## Two-stage design
 1. **LLM (stage 1)** reads one release and extracts *guidance items* plus two release-level
    fields. It never outputs a direction.
@@ -128,7 +160,8 @@ of two places: wrong items (stage 1) or a wrong rule (stage 2).
 ```
 {
   "items": [ GuidanceItem, ... ],          # empty list if the release has no guidance
-  "withdrawals": [ {"scope": "company" | "segment", "period": Period, "quote": str} ],
+  "withdrawals": [ {"scope": "company" | "segment", "period": Period, "quote": str,
+                    "section_key": str} ],     # section_key: v0.3 clarification, 2026-12-07
   "rebased": bool                           # release says guidance was recast for a spin-off,
                                             # acquisition close or restatement
 }
@@ -142,10 +175,11 @@ of two places: wrong items (stage 1) or a wrong rule (stage 2).
 | `adjusted` | bool | True for non-GAAP adjusted / core / comparable EPS. False for GAAP or reported. Always false for revenue. |
 | `basis` | `ex_fx_or_mna` \| `reported` | `ex_fx_or_mna` = constant currency, operational, organic, comparable or FX-neutral. |
 | `scope` | `company` \| `segment` | Segment- or product-level guidance is `segment`. |
-| `period` | `{"type": "fiscal_year" \| "quarter" \| "other", "fiscal_year": int, "quarter": int \| null}` | Uses the company's own fiscal labels (L8). |
+| `period` | `{"type": "fiscal_year" \| "quarter" \| "other", "fiscal_year": int, "quarter": int \| null}` | Uses the company's own fiscal labels (L8). `fiscal_year` is always required; for `type` = `other` it is the last fiscal year the period covers, e.g. "2028 targets" → 2028 (v0.3 clarification, 2026-12-07). |
 | `low`, `high` | number \| null | Point estimate: low = high. Open bounds: see L9. |
 | `unit` | `usd` \| `usd_per_share` \| `pct_growth` \| `pct` \| `bps` \| `band` \| `other` | |
 | `band` | band name (table below) \| null | Only when `unit` = `band`. |
+| `text_value` (v0.3 clarification, 2026-12-07) | str \| null | Required when `unit` = `other` (the value as written, compared as text in C6); null otherwise. |
 | `column` (new) | str \| null | For a table value: the header of its column, e.g. "Q3'26 Forecast" (T2). |
 | `prior_low`, `prior_high`, `prior_band` | number / band \| null | Only filled when the release itself states the prior. |
 | `prior_source` | `in_release` \| `none` | |
@@ -170,7 +204,14 @@ mirror growth with negative values.
 | double-digit growth | 10 | null | 10 (open bound) |
 
 - A combined band spans both ends. "Low-to-mid-single-digit" = 1 to 6, value 3.5.
-- "At least mid-single-digit" = low 4, high null.
+  **Names (v0.3 clarification, 2026-12-07):** `<lower>-to-<upper>-single-digit growth` (or
+  `decline`), where `<lower>` comes before `<upper>` in low, mid, high. The range runs from the
+  smaller low to the larger high of the two bands: "low-to-mid-single-digit growth" = 1 to 6,
+  "mid-to-high-single-digit growth" = 4 to 9, "low-to-mid-single-digit decline" = -6 to -1. Any
+  other band name is invalid.
+- "At least mid-single-digit" = low 4, high null. **Storage (v0.3 clarification, 2026-12-07):**
+  "At least <band>" has no band name. It is stored as `unit` = `pct_growth` with `low` = the
+  band's low and `high` = null (L9).
 - **Level bands (v0.3, D13).** A band for a percentage level, not growth (e.g. a "mid-to-high
   40% range" margin), maps to a numeric range in the same unit, so it compares numerically under
   C6. For a decade X0: "low X0s" = X0 to X3, "mid X0s" = X4 to X6, "high X0s" = X7 to X9.
@@ -215,6 +256,9 @@ L5. **Prior values come only from the release text.** They are filled only when 
     prior/original/"As of <earlier date>" column. Otherwise `prior_source` = `none`. Prior values
     are never inferred: "raised by $1.5 billion at the midpoint" does not fill them. If the
     release dates its prior, fill `prior_as_of`.
+    **Prior unit (v0.3 clarification, 2026-12-07):** `prior_low` / `prior_high` are in the
+    item's own `unit` (`prior_band` holds a band). A stated prior in a different non-band unit is
+    not extracted: the prior fields stay null.
 
 L6. **Withdrawals.** Each "withdraws", "suspends" or "no longer provides" is recorded with its
     scope. This includes a withdrawal the release says happened since the last earnings release:
@@ -346,7 +390,8 @@ C6  value(x): bands are mapped to their range first (band mapping table);
     the band's range (inclusive)                           -> maintained
     Otherwise compare value(new) with value(prior), both rounded to 4 decimals:
       higher -> raised     lower -> lowered     equal -> maintained
-    unit = other with text values: equal text -> maintained, otherwise not comparable
+    unit = other: compare text_value (v0.3 clarification, 2026-12-07):
+              equal text -> maintained, otherwise not comparable
 
 C7  mixed = true when another company-level eps or revenue item with a comparable prior moved
     in the opposite direction (raised vs lowered).
@@ -589,6 +634,10 @@ Options:
   - D12: schema plan under Follow-ups (`match_type`, `direction_labels`, `labeler` key).
   - D13: level bands for percentage levels ("mid-to-high 40%" = 44 to 49) map to numeric ranges
     with `unit` = `pct`, replacing `unit` = `other` text values.
+  - Clarifications (2026-12-07), found while building `extraction_schema.py`: combined band
+    names and "at least <band>" storage (band mapping); new field `text_value` (stage 1 table,
+    C6); prior unit (L5); `fiscal_year` for `type` = `other` (stage 1 table); `section_key` on
+    withdrawals; new "Gold files (dev set)" section.
 - **v0.2 (2026-11-26)**, from 5 hand labels:
   - New one-page labeler checklist at the top.
   - Tables: T1 (" | " in stored text), T2 (only forecast columns; NFLX), T3 ("Unchanged" and
