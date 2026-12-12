@@ -12,12 +12,12 @@ built yet. Phases 3-5 have not started.
 
 ## Method
 
-- **Two stages.** The LLM only extracts guidance items, each with an exact quote from the filing.
-  Deterministic code then decides whether guidance was raised, lowered or maintained. A wrong
+- **Two stages.** The LLM will only extract guidance items, each with an exact quote from the filing.
+  Deterministic code will then decide whether guidance was raised, lowered or maintained. A wrong
   label can be traced to a misread (stage 1) or a wrong rule (stage 2).
-- **Verified citations.** Every quote is checked against the stored filing text.
+- **Verified citations.** Every quote is checked against the stored filing text (built for the hand-labeled gold files; the same check will run on the LLM's quotes).
 - **Dev/test split.** Prompt and rules are tuned only on a frozen set of 82 releases
-  ([notes/dev-set.csv](notes/dev-set.csv)); accuracy is measured on releases never looked at
+  ([notes/dev-set.csv](notes/dev-set.csv)); accuracy will be measured on releases never looked at
   during tuning, against hand labels, with a second labeler on a subset.
 - **Plan fixed in advance.** The labeling rules and analysis plan are written and tagged in git
   (`analysis-plan-v0.1`, `analysis-plan-v0.3`) before any LLM output or returns data exist.
