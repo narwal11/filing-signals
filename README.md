@@ -1,10 +1,28 @@
 # filing-signals
 
-An LLM pipeline that extracts structured earnings signals from SEC filings (10-K, 10-Q and
-earnings 8-K), measures how accurate the extraction is against hand-labeled filings, and
-backtests the signals with an event study.
+Measuring how accurately an LLM extracts companies' forward guidance (for example "we now expect
+2026 EPS of $19.50 to $20.00") from earnings press releases, and whether the guidance changes it
+finds are associated with stock price reactions. The data is the earnings 8-K releases of 25
+large-cap companies since 2021; their 10-K and 10-Q filings are collected and split too.
 
-**Status:** Phase 1 is complete (download, section extraction, Postgres storage). Phase 2 is designed but not built (see [notes/labeling-guide.md](notes/labeling-guide.md)). Phases 3-5 have not started.
+**Status:** Phase 1 is complete (download, section extraction, Postgres storage). Phase 2 is in
+progress: the labeling guide (v0.3), the output schema, the gold-file checker and a frozen dev
+set are built, and hand-labeling of the dev set has started. The LLM extraction itself is not
+built yet. Phases 3-5 have not started.
+
+## Method
+
+- **Two stages.** The LLM only extracts guidance items, each with an exact quote from the filing.
+  Deterministic code then decides whether guidance was raised, lowered or maintained. A wrong
+  label can be traced to a misread (stage 1) or a wrong rule (stage 2).
+- **Verified citations.** Every quote is checked against the stored filing text.
+- **Dev/test split.** Prompt and rules are tuned only on a frozen set of 82 releases
+  ([notes/dev-set.csv](notes/dev-set.csv)); accuracy is measured on releases never looked at
+  during tuning, against hand labels, with a second labeler on a subset.
+- **Plan fixed in advance.** The labeling rules and analysis plan are written and tagged in git
+  (`analysis-plan-v0.1`, `analysis-plan-v0.3`) before any LLM output or returns data exist.
+- **Known confound.** Guidance comes out together with quarterly results, so price reactions
+  can't separate the two; results will be reported as associations.
 
 ## Results (round 6)
 
@@ -64,10 +82,10 @@ report and the database loader, so the two can never disagree about which filing
 | Phase | Goal | Status |
 |-------|------|--------|
 | 1 | Download 10-K, 10-Q and earnings 8-K filings; split into item sections; store them | Complete |
-| 2 | LLM extraction of structured signals from the sections, with citations | Designed ([labeling guide](notes/labeling-guide.md)); not built |
+| 2 | LLM extraction of structured signals from the sections, with citations | In progress: [labeling guide](notes/labeling-guide.md) v0.3, output schema (`extraction_schema.py`), gold-file checker, frozen dev set, hand-labeling in progress. LLM extraction not built |
 | 3 | Accuracy evaluation against hand labels | Not started |
-| 3.5 | Survivorship-free universe: delisted and acquired companies, ticker history | Not started |
-| 4 | Event-study backtest of the signals | Not started |
+| 3.5 | Survivorship-free universe: delisted and acquired companies, ticker history | Not planned for now (listed as a limitation) |
+| 4 | Event-study backtest of the signals | Not started (analysis plan pre-declared in the labeling guide) |
 | 5 | Write-up of results | Not started |
 
 ## Quick start
@@ -135,6 +153,9 @@ which RLS does not restrict. `scripts/check_db.py` fails if any table lacks RLS.
 | `scripts/compare_runs.py` | Diffs two ingest outputs filing by filing, to see what a parser change did. |
 | `scripts/peek.py` | Saves one company's latest filing as converted text, to see what the splitter receives. Hits the SEC. |
 | `scripts/check_db.py` | Live check of the Postgres load against `filings.jsonl`: counts, hashes, RLS, idempotent reload. |
+| `scripts/make_dev_set.py` | Writes the frozen dev set (`notes/dev-set.csv`): the releases that prompt and rule tuning may look at. Run once. |
+| `scripts/label_view.py` | Shows one earnings release for hand-labeling, next to the same ticker's previous release. Read-only, no network. |
+| `scripts/check_gold.py` | Validates the hand-written gold files in `gold/`: schema, dev-set membership, and that every quote is an exact, unique substring of the stored section. |
 
 ## Project structure
 
@@ -145,12 +166,14 @@ which RLS does not restrict. `scripts/check_db.py` fails if any table lacks RLS.
 | `classify.py` | Judges one parsed filing: missing section, non-standard layout, SEC metadata mismatch |
 | `ingest.py` | Command-line tool: download, split, append one JSON line per filing |
 | `db.py` | Creates the schema and loads `filings.jsonl` into Postgres |
+| `extraction_schema.py` | Pydantic schema for the stage 1 output; validates both gold files and (later) the LLM's answers |
+| `gold/` | Hand-written gold files, one per labeled release (dev set only) |
 | `schema.sql` | All tables, including the Phase 2-3 ones (`extractions`, `citations`, `labels`) |
 | `tickers.txt` | The 25-ticker universe |
 | `cik_history.csv` | Tickers whose company changed CIK, with the dates each CIK was the filer (XOM) |
 | `scripts/` | Reports and live checks (see above) |
 | `tests/` | Unit tests, no network |
-| `notes/` | Working notes on the SEC data formats |
+| `notes/` | Labeling guide, frozen dev set, gold log, early hand labels, notes on the SEC data formats |
 | `RESULTS.md` | Every measured result, round by round, with root causes |
 | `requirements.txt`, `pytest.ini` | Pinned dependencies; test import path |
 | `.gitignore`, `.gitattributes`, `LICENSE` | Repo housekeeping (MIT license) |
@@ -197,6 +220,7 @@ which RLS does not restrict. `scripts/check_db.py` fails if any table lacks RLS.
   a pointer to the MD&A. They are stored as found; their earnings 8-Ks are fully covered.
 - **Amended filings (10-K/A, 10-Q/A, 8-K/A) are not ingested.**
 - **The 25-ticker universe is today's large caps.** Companies that were delisted or acquired
-  never appear, which is survivorship bias and would flatter a backtest. Phase 3.5 fixes this.
+  never appear, which is survivorship bias and would flatter a backtest. A survivorship-free
+  universe is not built (labeling guide D10).
 - **CIK changes are listed by hand** in `cik_history.csv`. The SEC ticker file only knows each
   company's current CIK; a check of all 25 tickers found one change inside the window (XOM, 2026-07-01).
