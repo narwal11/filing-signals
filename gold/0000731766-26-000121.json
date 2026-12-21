@@ -3,7 +3,60 @@
   "labeler": "arav",
   "guide_version": "0.3",
   "extraction": {
-    "items": [],
+    "items": [
+      {
+        "metric": "FY2026 GAAP EPS",
+        "metric_class": "eps",
+        "metric_name": null,
+        "adjusted": false,
+        "basis": "reported",
+        "scope": "company",
+        "period": {
+          "type": "fiscal_year",
+          "fiscal_year": 2026,
+          "quarter": null
+        },
+        "low": 17.35,
+        "high": null,
+        "unit": "usd_per_share",
+        "band": null,
+        "text_value": null,
+        "column": null,
+        "prior_low": null,
+        "prior_high": null,
+        "prior_band": null,
+        "prior_source": "none",
+        "prior_as_of": null,
+        "quote": "Full Year 2026 Earnings Outlook Raised to Greater Than $17.35 Per Share",
+        "section_key": "EX-99.1"
+      },
+      {
+        "metric": "Adjusted Earnings",
+        "metric_class": "eps",
+        "metric_name": null,
+        "adjusted": true,
+        "basis": "reported",
+        "scope": "company",
+        "period": {
+          "type": "fiscal_year",
+          "fiscal_year": 2026,
+          "quarter": null
+        },
+        "low": 18.25,
+        "high": null,
+        "unit": "usd_per_share",
+        "band": null,
+        "text_value": null,
+        "column": null,
+        "prior_low": null,
+        "prior_high": null,
+        "prior_band": null,
+        "prior_source": "none",
+        "prior_as_of": null,
+        "quote": "Adjusted Earnings of Greater Than $18.25 Per Share",
+        "section_key": "EX-99.1"
+      }
+    ],
     "withdrawals": [],
     "rebased": false
   },
