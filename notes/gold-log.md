@@ -8,3 +8,4 @@
 | 0000104169-26-000095 | 20 | Unchanged rows: Original copied to low/high and prior (in_release, 2026-02-19); Q2 items have no prior |
 | 0000731766-26-000121 | 15 | only EPS updated (2 open-bound items); reconciliation table skipped; buyback + debt-to-capital target in narrative skipped (capital actions, not outlook) |
 | 0000731766-26-000191 | 45 | Jan 27 vs Jul 16 table: priors in_release 2026-01-27, quoted from that table's rows; adj. op. earnings no prior; Optum bridge skipped; label prior from 121 (stale in-release prior) |
+| 0001065280-26-000137 | 20 | only Q2'26 Forecast column used; "continue to project"/"unchanged" not used as prior (L5); FCF prior $11B stated; H2 content amortization = period other; ~1.1x content spend ratio skipped, no specific year |
