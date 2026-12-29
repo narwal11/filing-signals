@@ -317,6 +317,32 @@
         "section_key": "EX-99.1"
       },
       {
+        "metric": "Operating margin F/X neutral",
+        "metric_class": "other",
+        "metric_name": "operating_margin",
+        "adjusted": false,
+        "basis": "ex_fx_or_mna",
+        "scope": "company",
+        "period": {
+          "type": "fiscal_year",
+          "fiscal_year": 2026,
+          "quarter": null
+        },
+        "low": 31.5,
+        "high": 31.5,
+        "unit": "pct",
+        "band": null,
+        "text_value": null,
+        "column": null,
+        "prior_low": null,
+        "prior_high": null,
+        "prior_band": null,
+        "prior_source": "none",
+        "prior_as_of": null,
+        "quote": "targeting an operating margin of 31.5% for 2026 based on F/X rates as of January 1, 2026",
+        "section_key": "EX-99.1"
+      },
+      {
         "metric": "Revenue growth F/X neutral",
         "metric_class": "revenue",
         "metric_name": null,
